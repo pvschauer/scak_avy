@@ -7,8 +7,8 @@
     Every time it opens (or you press "Refresh"), it pulls the latest data and draws:
       1. Zone cards: avalanche danger, problems and bottom line for four zones
       2. Regional weather: NWS discussions, infrared satellite loop, upper-air maps
-      3. Zone weather: NWS mountain forecast tables and webcams for each zone
-         (weather stations and SNOTEL graphs come next)
+      3. Zone weather: NWS mountain forecast tables, webcams and SNOTEL graphs
+         for each zone (weather station readings come next)
 
   How it is built (three parts, like sections of a CRBasic program):
     1. <style>  : how things LOOK (colors, spacing). Like a display/format setting.
@@ -28,6 +28,8 @@
     NOAA/NESDIS STAR satellite images and University of Washington upper-air maps.
     Webcams: CNFAIC (https://www.cnfaic.org/weather/) and Alaska DOT&PF 511
     (https://511.alaska.gov/cctv).
+    SNOTEL: NRCS Air and Water Database (AWDB) web service
+      https://wcc.sc.egov.usda.gov/awdbRestApi/services/v1/data
 
   Always read the full forecast from the avalanche center before going out.
 -->
@@ -56,12 +58,15 @@
     --high: #ed1c24;        /* danger level 4 */
     --extreme: #231f20;     /* danger level 5 */
     --norating: #9aa3ad;    /* no rating issued */
+    --series-1: #257de0;    /* chart line, 1st station (blue) */
+    --series-2: #f47230;    /* chart line, 2nd station (orange) */
   }
   /* Dark mode: if your phone/computer is set to dark mode, swap the base colors. */
   @media (prefers-color-scheme: dark) {
     :root {
       --bg: #11161d; --card: #1a212b; --text: #e6ebf1;
       --muted: #9aa6b5; --line: #2c3642; --link: #7fb2ec;
+      --series-1: #338ced; --series-2: #e76624;   /* tuned to show up on the dark cards */
     }
   }
 
@@ -188,6 +193,32 @@
   .cam img { aspect-ratio: 16 / 9; object-fit: contain; }
   .cam figcaption { font-size: 0.82rem; margin-top: 4px; }
   .cam .controls { margin: 4px 0 0; }
+  /* SNOTEL: a line of readings per station, then small line charts */
+  .snotel-now { font-size: 0.85rem; margin: 2px 0 4px; }
+  .key { display: inline-block; width: 16px; border-top: 2px solid; vertical-align: middle; margin-right: 6px; }
+  .key.s1 { border-color: var(--series-1); }
+  .key.s2 { border-color: var(--series-2); }
+  .chart { margin-top: 10px; }
+  .chart-title { font-size: 0.85rem; font-weight: 600; }
+  .plot { position: relative; }                    /* so the tooltip can be placed inside it */
+  .plot svg { display: block; touch-action: pan-y; } /* a finger moving up/down still scrolls the page */
+  .plot text { font-size: 11px; fill: var(--muted); }
+  .plot text.end { fill: var(--text); }
+  .plot .grid { stroke: var(--line); stroke-width: 1; }
+  .plot .ref { stroke: var(--muted); stroke-width: 1; }
+  .plot .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+  .plot .line.s1 { stroke: var(--series-1); }
+  .plot .line.s2 { stroke: var(--series-2); }
+  .plot .cross { stroke: var(--muted); stroke-width: 1; }
+  .plot .dot { stroke: var(--card); stroke-width: 2; }   /* a ring of card color around each dot */
+  .plot .dot.s1 { fill: var(--series-1); }
+  .plot .dot.s2 { fill: var(--series-2); }
+  .tip {
+    position: absolute; top: 4px; pointer-events: none; white-space: nowrap; font-size: 0.8rem;
+    background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
+  }
+  .tip .meta { margin: 0; }
   /* On a phone, tighten the tables and let the summary wrap so it fits without scrolling */
   @media (max-width: 600px) {
     .panel { padding: 12px 10px; }
@@ -252,6 +283,8 @@
       Water = melted-snow equivalent. Precip type: S snow, R rain, I sleet, Z freezing rain, T thunderstorms.
       Webcams from <a href="https://www.cnfaic.org/weather/" target="_blank" rel="noopener">CNFAIC</a> and
       <a href="https://511.alaska.gov/cctv" target="_blank" rel="noopener">Alaska DOT&amp;PF 511</a>. Tap a picture to see it full size.
+      SNOTEL readings come from <a href="https://www.nrcs.usda.gov/resources/data-and-reports/snow-and-water-interactive-map" target="_blank" rel="noopener">NRCS</a>
+      (hourly, provisional). SWE = snow water equivalent. Point at or tap a chart to read values.
     </div>
     <div class="zone-wx-grid" id="zone-wx"></div>
   </section>
@@ -261,7 +294,8 @@
     <a href="https://www.cnfaic.org" target="_blank" rel="noopener">Chugach Avalanche Center (CNFAIC)</a> and
     <a href="https://hpavalanche.org" target="_blank" rel="noopener">Hatcher Pass Avalanche Center (HPAC)</a>
     through the avalanche.org public API. Weather comes from NWS Anchorage, NOAA/NESDIS
-    and the University of Washington. Webcams come from CNFAIC and Alaska DOT&amp;PF 511. This page is a summary. Always read the full
+    and the University of Washington. Webcams come from CNFAIC and Alaska DOT&amp;PF 511. Snow data comes from
+    USDA NRCS SNOTEL. This page is a summary. Always read the full
     forecast before you go.
   </footer>
 
@@ -293,6 +327,12 @@
 //   type "511": an Alaska DOT&PF 511 camera view.
 //     id      = the view number, as in https://511.alaska.gov/map/Cctv/<id>
 //     511 keeps no picture history we can reach, so these show the latest picture only.
+//
+// snotel = the NRCS SNOTEL stations graphed for each zone (up to 2 per zone).
+//   triplet = NRCS's station code, "number:state:network". Elevations are in feet.
+//   Find stations on the NRCS map: https://www.nrcs.usda.gov/resources/data-and-reports/snow-and-water-interactive-map
+//   Each station's own page: https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=<number>
+//   Indian Pass doesn't measure SWE, so it shows snow depth and temperature only.
 const ZONES = [
   { label: "Hatcher Pass",              center: "HPAC",   zoneId: 2152,
     avgAreas: ["Hatcher Pass"],
@@ -301,12 +341,20 @@ const ZONES = [
       { type: "cnfaic", id: "marmot",   page: "marmot",   minutes: [4],     name: "Marmot" },
       { type: "511",    id: 412,  name: "Hatcher Pass Rd MP 15" },
       { type: "511",    id: 413,  name: "Hatcher Pass Rd MP 15, zoomed" },
+    ],
+    snotel: [
+      { triplet: "1091:AK:SNTL", name: "Independence Mine", elev: 3450 },
+      { triplet: "641:AK:SNTL",  name: "Frostbite Bottom",  elev: 2690 },
     ] },
   { label: "Front Range (Chugach State Park)", center: "CNFAIC", zoneId: 2818,
     avgAreas: ["Chugach Front Range South"],
     cams: [
       { type: "cnfaic", id: "p3east",   page: "peak3",    minutes: [0],     name: "Peak 3, east" },
       { type: "cnfaic", id: "p3south",  page: "peak3",    minutes: [0],     name: "Peak 3, south" },
+    ],
+    snotel: [
+      { triplet: "946:AK:SNTL",  name: "Indian Pass",       elev: 2400 },
+      { triplet: "1070:AK:SNTL", name: "Anchorage Hillside", elev: 1910 },
     ] },
   { label: "Turnagain Pass & Girdwood", center: "CNFAIC", zoneId: 2815,
     avgAreas: ["Turnagain Pass", "Girdwood Area"],
@@ -317,10 +365,17 @@ const ZONES = [
       { type: "511",    id: 239,  name: "Tincan up close" },
       { type: "511",    id: 240,  name: "Eddies Ridge" },
       { type: "511",    id: 237,  name: "Turnagain Pass snow stake" },
+    ],
+    snotel: [
+      { triplet: "954:AK:SNTL",  name: "Turnagain Pass",    elev: 1860 },
+      { triplet: "1103:AK:SNTL", name: "Mt. Alyeska",       elev: 1500 },
     ] },
   { label: "Summit Lake",               center: "CNFAIC", zoneId: 2816,
     avgAreas: ["Summit Lake"],
-    cams: [] },     // Seward Hwy MP 45.8 @ Summit Lake (511 site #11) is undecided
+    cams: [],       // Seward Hwy MP 45.8 @ Summit Lake (511 site #11) is undecided
+    snotel: [
+      { triplet: "955:AK:SNTL",  name: "Summit Creek",      elev: 1340 },
+    ] },
 ];
 
 // The start of every API web address. We add the zone details on the end.
@@ -1311,24 +1366,342 @@ function buildCamSection(zone) {
   return sec;
 }
 
+// =====================================================================
+// SNOTEL GRAPHS
+// NRCS SNOTEL stations report every hour. We ask the NRCS "AWDB" web service
+// for the past week of three readings at every station, all in ONE request:
+//   SNWD = snow depth (inches)
+//   WTEQ = snow water equivalent, "SWE" (inches of water in the snowpack)
+//   TOBS = air temperature at the time of the reading (°F)
+// Service documentation: https://wcc.sc.egov.usda.gov/awdbRestApi/swagger-ui/index.html
+// Hourly values are provisional (NRCS hasn't checked them yet), so expect the odd spike.
+//
+// Times: NRCS reports Alaska stations in Alaska STANDARD time (UTC-9) all year.
+// We keep that clock time "as if it were UTC", the same trick as the AVG tables,
+// so the hours and days never get shifted. (In summer, clocks run an hour ahead
+// of standard time, so the times shown will be an hour behind your watch.)
+// =====================================================================
+const AWDB = "https://wcc.sc.egov.usda.gov/awdbRestApi/services/v1/data";
+const SNOTEL_DAYS = 7;
+const DAY = 24 * HOUR;
+const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const snotelCharts = [];     // one "redraw" function per chart, used when the window changes size
+
+// A time (stored as-if-UTC) -> "2026-11-20 18:00", the format the AWDB service wants.
+// toISOString() gives "2026-11-20T18:00:00.000Z"; we keep the date and the hh:mm.
+function awdbDate(ms) {
+  const iso = new Date(ms).toISOString();
+  return iso.slice(0, 10) + " " + iso.slice(11, 16);
+}
+
+// The reverse: "2026-11-27 17:00" -> a time in milliseconds (as-if-UTC).
+// .split() cuts text into pieces; .map(Number) turns each piece into a number.
+function awdbTime(text) {
+  const [date, hm] = text.split(" ");
+  const [y, mo, d] = date.split("-").map(Number);
+  const [h, mi] = hm.split(":").map(Number);
+  return Date.UTC(y, mo - 1, d, h, mi);       // months count from 0 in JavaScript
+}
+
+// A time -> "Fri 5 PM"
+function snoTime(ms) {
+  const d = new Date(ms), h = d.getUTCHours();
+  return `${DAY_NAMES[d.getUTCDay()]} ${h % 12 || 12} ${h < 12 ? "AM" : "PM"}`;
+}
+
+// A change with its sign: 1.24 -> "+1.2", -3 -> "−3" (a real minus sign)
+function signed(v, decimals) {
+  const r = Number(v.toFixed(decimals));
+  return (r < 0 ? "−" : "+") + Math.abs(r).toFixed(decimals);
+}
+
+// Download the past week for every SNOTEL station listed in ZONES.
+// Returns { start, end, stations } where stations["1091:AK:SNTL"].SNWD is a list
+// of readings like { t: <time>, v: 32 }, oldest first.
+async function getSnotel() {
+  // "This hour" in Alaska standard time: now minus 9 hours, rounded down to the hour.
+  const end = Math.floor((Date.now() - 9 * HOUR) / HOUR) * HOUR;
+  const start = end - SNOTEL_DAYS * DAY;
+  // .flatMap() makes one flat list of every zone's stations
+  const triplets = ZONES.flatMap(z => z.snotel.map(s => s.triplet)).join(",");
+  const url = `${AWDB}?stationTriplets=${triplets}&elements=SNWD,WTEQ,TOBS&duration=HOURLY` +
+              `&beginDate=${encodeURIComponent(awdbDate(start))}` +
+              `&endDate=${encodeURIComponent(awdbDate(end + HOUR))}`;
+  const r = await fetch(url);
+  if (!r.ok) throw new Error("NRCS answered " + r.status);
+  const json = await r.json();
+
+  // Reshape the answer. NRCS sends:
+  //   [ { stationTriplet, data: [ { stationElement: { elementCode }, values: [ { date, value } ] } ] } ]
+  const stations = {};
+  for (const st of json) {
+    const byElement = stations[st.stationTriplet] = {};
+    for (const series of st.data || []) {
+      byElement[series.stationElement.elementCode] = (series.values || [])
+        .filter(x => typeof x.value === "number")          // skip missing hours
+        .map(x => ({ t: awdbTime(x.date), v: x.value }))
+        .sort((a, b) => a.t - b.t);                         // oldest first
+    }
+  }
+  return { start, end, stations };
+}
+
+// Pick round numbers for the side of a chart, e.g. 28.3 to 34.9 -> 28, 30, 32, 34, 36.
+// "want" is roughly how many steps we'd like.
+function niceTicks(lo, hi, want) {
+  const noNegatives = lo >= 0;                              // e.g. snow depth: don't show an axis below 0
+  if (hi - lo < 1) { lo -= 1; hi += 1; }                    // a flat line still gets some room
+  if (noNegatives) lo = Math.max(0, lo);
+  const raw = (hi - lo) / want;
+  const mag = 10 ** Math.floor(Math.log10(raw));            // 10 ** 1 means 10 to the power 1
+  const step = [1, 2, 5, 10].map(k => k * mag).find(s => s >= raw);
+  const first = Math.floor(lo / step) * step, last = Math.ceil(hi / step) * step;
+  const ticks = [];
+  for (let k = 0; first + k * step <= last + step / 1000; k++) {
+    ticks.push(Math.round((first + k * step) * 1000) / 1000);   // tidy up tiny rounding errors
+  }
+  return ticks;
+}
+
+// Of a list of readings, the one closest in time to t
+function nearest(pts, t) {
+  let best = null;
+  for (const p of pts) if (!best || Math.abs(p.t - t) < Math.abs(best.t - t)) best = p;
+  return best;
+}
+
+const fmtVal = (v, unit) => Math.round(v) + (unit === "°F" ? "°F" : " in");
+
+// Draw one line chart into "box" as SVG ("scalable vector graphics", the web's
+// built-in drawing format: lines, circles and text placed by x/y position).
+// It is drawn at the box's current width and redrawn from scratch if the window
+// changes size.
+//   series: [ { name, cls: "s1" or "s2", pts: [ {t, v}, ... ] } ]
+//   opts:   { title, unit, t0, t1 (start and end time), ref (optional reference value) }
+// Note: everything put into the SVG text is either a number or a name from ZONES,
+// never text from the internet, so it is safe to build it as text.
+function drawLineChart(box, series, opts) {
+  const W = box.clientWidth || 300, H = 150;      // size in screen pixels
+  const m = { l: 30, r: 44, t: 8, b: 18 };        // margins: room for the labels
+  const values = series.flatMap(s => s.pts.map(p => p.v));
+  if (values.length === 0) {
+    box.replaceChildren(el("div", "meta", "No readings this week."));
+    return;
+  }
+
+  // Vertical range. Include the reference line (32°F) only when it's near the data.
+  let lo = Math.min(...values), hi = Math.max(...values);  // "..." spreads a list into separate values
+  const showRef = opts.ref !== undefined && opts.ref > lo - 15 && opts.ref < hi + 15;
+  if (showRef) { lo = Math.min(lo, opts.ref); hi = Math.max(hi, opts.ref); }
+  // Show at least "minSpan" from bottom to top, so 1-inch sensor jitter on a
+  // steady snowpack doesn't look like big swings.
+  if (hi - lo < opts.minSpan) {
+    const mid = (hi + lo) / 2;
+    lo = mid - opts.minSpan / 2; hi = mid + opts.minSpan / 2;
+    if (Math.min(...values) >= 0 && lo < 0) { hi -= lo; lo = 0; }   // slide up rather than go below 0
+  }
+  const ticks = niceTicks(lo, hi, 4);
+  const yMin = ticks[0], yMax = ticks[ticks.length - 1];
+
+  // Scale functions: a time or a value -> a pixel position (like a linear
+  // multiplier and offset in CRBasic, worked out from the chart size).
+  const x = t => m.l + (t - opts.t0) / (opts.t1 - opts.t0) * (W - m.l - m.r);
+  const y = v => m.t + (yMax - v) / (yMax - yMin) * (H - m.t - m.b);
+  const r1 = n => n.toFixed(1);                   // round pixel positions to 0.1
+
+  let svg = "";
+  // Faint horizontal grid lines with their values on the left
+  for (const v of ticks) {
+    svg += `<line class="grid" x1="${m.l}" x2="${W - m.r}" y1="${r1(y(v))}" y2="${r1(y(v))}"/>` +
+           `<text x="${m.l - 4}" y="${r1(y(v) + 3.5)}" text-anchor="end">${v}</text>`;
+  }
+  // A faint line at each midnight, and the day name centered under each day
+  for (let d = Math.floor(opts.t0 / DAY) * DAY; d < opts.t1; d += DAY) {
+    const a = Math.max(d, opts.t0), b = Math.min(d + DAY, opts.t1);
+    if (d > opts.t0) svg += `<line class="grid" x1="${r1(x(d))}" x2="${r1(x(d))}" y1="${m.t}" y2="${H - m.b}"/>`;
+    if (x(b) - x(a) > 24) {                       // skip a sliver of a day too narrow for a name
+      svg += `<text x="${r1((x(a) + x(b)) / 2)}" y="${H - 4}" text-anchor="middle">${DAY_NAMES[new Date(d).getUTCDay()]}</text>`;
+    }
+  }
+  // Reference line, e.g. freezing
+  if (showRef) {
+    svg += `<line class="ref" x1="${m.l}" x2="${W - m.r}" y1="${r1(y(opts.ref))}" y2="${r1(y(opts.ref))}"/>` +
+           `<text x="${m.l + 4}" y="${r1(y(opts.ref) - 4)}">${opts.refLabel}</text>`;
+  }
+  // The data lines. "M" = move the pen, "L" = draw a line to. We lift the pen
+  // (start a new "M") when more than 3 hours are missing, so gaps show as gaps.
+  for (const s of series) {
+    let d = "", prev = null;
+    for (const p of s.pts) {
+      d += (prev && p.t - prev.t <= 3 * HOUR ? "L" : "M") + r1(x(p.t)) + "," + r1(y(p.v));
+      prev = p;
+    }
+    svg += `<path class="line ${s.cls}" d="${d}"/>`;
+  }
+  // Latest value at the right end of each line. If two labels would overlap,
+  // push them apart so both can be read.
+  const ends = series.filter(s => s.pts.length).map(s => {
+    const p = s.pts[s.pts.length - 1];
+    return { x: x(p.t), y: y(p.v), v: p.v };
+  });
+  if (ends.length === 2 && Math.abs(ends[0].y - ends[1].y) < 12) {
+    const mid = (ends[0].y + ends[1].y) / 2, top = ends[0].y <= ends[1].y ? 0 : 1;
+    ends[top].y = mid - 6; ends[1 - top].y = mid + 6;
+  }
+  for (const e of ends) svg += `<text class="end" x="${r1(e.x + 5)}" y="${r1(e.y + 4)}">${fmtVal(e.v, opts.unit)}</text>`;
+
+  // Hover layer: a vertical line, a dot per series, and an invisible rectangle
+  // that catches the mouse or finger.
+  svg += `<line class="cross" y1="${m.t}" y2="${H - m.b}" visibility="hidden"/>`;
+  series.forEach(s => { svg += `<circle class="dot ${s.cls}" r="4" visibility="hidden"/>`; });
+  svg += `<rect x="${m.l}" y="0" width="${W - m.l}" height="${H}" fill="transparent"/>`;
+
+  box.innerHTML = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" ` +
+                  `aria-label="${opts.title}, past ${SNOTEL_DAYS} days">${svg}</svg><div class="tip" hidden></div>`;
+
+  // Show the readings under the pointer in a small box ("tooltip").
+  const svgEl = box.querySelector("svg"), cross = svgEl.querySelector(".cross");
+  const dots = svgEl.querySelectorAll(".dot"), tip = box.querySelector(".tip");
+  const hide = () => {
+    cross.setAttribute("visibility", "hidden");
+    dots.forEach(dot => dot.setAttribute("visibility", "hidden"));
+    tip.hidden = true;
+  };
+  const show = ev => {
+    const px = ev.clientX - svgEl.getBoundingClientRect().left;       // pointer x inside the chart
+    const t = opts.t0 + (px - m.l) / (W - m.l - m.r) * (opts.t1 - opts.t0);
+    const rows = [];
+    let shownT = null;
+    series.forEach((s, i) => {
+      const p = nearest(s.pts, t);
+      if (!p || Math.abs(p.t - t) > 2 * HOUR) { dots[i].setAttribute("visibility", "hidden"); return; }
+      dots[i].setAttribute("cx", r1(x(p.t))); dots[i].setAttribute("cy", r1(y(p.v)));
+      dots[i].setAttribute("visibility", "visible");
+      if (shownT === null) shownT = p.t;
+      rows.push(`<div><span class="key ${s.cls}"></span>${s.name}: <b>${fmtVal(p.v, opts.unit)}</b></div>`);
+    });
+    if (rows.length === 0) { hide(); return; }
+    cross.setAttribute("x1", r1(x(shownT))); cross.setAttribute("x2", r1(x(shownT)));
+    cross.setAttribute("visibility", "visible");
+    tip.innerHTML = `<div class="meta">${snoTime(shownT)}</div>` + rows.join("");
+    tip.hidden = false;
+    // Put the box right of the line, or left of it when there's no room
+    let left = x(shownT) + 10;
+    if (left + tip.offsetWidth > W) left = Math.max(0, x(shownT) - 10 - tip.offsetWidth);
+    tip.style.left = left + "px";
+  };
+  svgEl.addEventListener("pointermove", show);    // mouse moving, or a finger dragging sideways
+  svgEl.addEventListener("pointerdown", show);    // a tap
+  // A mouse leaving hides it. On a phone it stays until you tap somewhere else.
+  svgEl.addEventListener("pointerleave", ev => { if (ev.pointerType === "mouse") hide(); });
+  box.hideTip = hide;
+}
+
+// Tapping outside any chart hides the tooltips (needed on phones).
+document.addEventListener("pointerdown", ev => {
+  if (!ev.target.closest(".plot")) document.querySelectorAll(".plot").forEach(p => p.hideTip && p.hideTip());
+});
+
+// Redraw the charts when the window gets wider or narrower (e.g. turning a phone).
+// We wait until the resizing has stopped for 0.2 seconds, so it only redraws once.
+let resizeTimer = null, lastWidth = window.innerWidth;
+window.addEventListener("resize", () => {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    if (window.innerWidth === lastWidth) return;  // phones fire "resize" when scrolling too
+    lastWidth = window.innerWidth;
+    snotelCharts.forEach(draw => draw());
+  }, 200);
+});
+
+// The SNOTEL part of one zone panel: a line of latest readings per station,
+// then a snow depth chart and an air temperature chart.
+function buildSnotelSection(zone, snotel, box) {
+  box.replaceChildren();
+  const first = list => (list && list.length) ? list[0] : null;
+  const last = list => (list && list.length) ? list[list.length - 1] : null;
+
+  zone.snotel.forEach((st, i) => {
+    const d = snotel.stations[st.triplet] || {};
+    const depth = last(d.SNWD), swe = last(d.WTEQ), temp = last(d.TOBS);
+    const parts = [];
+    if (depth) parts.push(`${Math.round(depth.v)} in of snow (${signed(depth.v - first(d.SNWD).v, 0)} in this week)`);
+    if (swe) parts.push(`SWE ${swe.v.toFixed(1)} in (${signed(swe.v - first(d.WTEQ).v, 1)})`);
+    if (temp) parts.push(`${Math.round(temp.v)}°F`);
+    const line = el("div", "snotel-now");
+    if (zone.snotel.length > 1) line.appendChild(el("span", "key s" + (i + 1)));   // matches the chart line
+    line.appendChild(el("b", null, st.name));
+    line.append(` (${commas(st.elev)} ft): `);
+    if (parts.length === 0) {
+      line.append("no readings this week. ");
+    } else {
+      const newest = Math.max(...[depth, swe, temp].filter(Boolean).map(p => p.t));
+      line.append(parts.join(", ") + `. As of ${snoTime(newest)}. `);
+      if (snotel.end - newest > 6 * HOUR) line.appendChild(el("span", "warn", "No new data for 6+ hours. "));
+    }
+    line.appendChild(extLink("NRCS →", `https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=${st.triplet.split(":")[0]}`));
+    box.appendChild(line);
+  });
+
+  // The stations' readings for one element, as chart series
+  const seriesFor = code => zone.snotel.map((st, i) => ({
+    name: st.name, cls: "s" + (i + 1),
+    pts: (snotel.stations[st.triplet] || {})[code] || [],
+  }));
+  const charts = [
+    { title: "Snow depth (in)", code: "SNWD", unit: "in", minSpan: 10 },
+    { title: "Air temperature (°F)", code: "TOBS", unit: "°F", minSpan: 20, ref: 32, refLabel: "freezing" },
+  ];
+  for (const c of charts) {
+    const wrap = el("div", "chart");
+    wrap.appendChild(el("div", "chart-title", c.title));
+    const plot = el("div", "plot");
+    wrap.appendChild(plot);
+    box.appendChild(wrap);
+    const draw = () => drawLineChart(plot, seriesFor(c.code), { ...c, t0: snotel.start, t1: snotel.end });
+    draw();
+    snotelCharts.push(draw);
+  }
+}
+
+// Download SNOTEL once and fill every zone's SNOTEL box.
+async function fillSnotel(boxes) {
+  try {
+    const snotel = await getSnotel();
+    ZONES.forEach((zone, i) => buildSnotelSection(zone, snotel, boxes[i]));
+  } catch (e) {
+    boxes.forEach(b => b.replaceChildren(el("div", "error", "Couldn't load SNOTEL data (" + e.message + ").")));
+  }
+}
+
 // Build one panel per zone (same order as the avalanche cards). Each panel has a
-// spot for the NWS forecast (filled in when the AVG arrives) and the webcams.
-// Weather stations and SNOTEL graphs will be added here later.
+// spot for the NWS forecast (filled in when the AVG arrives), the webcams, and a
+// spot for the SNOTEL graphs (filled in when the NRCS data arrives).
+// Weather station readings will be added here later.
 async function loadZoneWeather(avgRequest) {
   const box = document.getElementById("zone-wx");
   camTimers.forEach(t => clearInterval(t));        // stop any loops from before a Refresh
   camTimers.clear();
+  snotelCharts.length = 0;                         // forget the charts from before a Refresh
   box.replaceChildren();
-  const avgBoxes = ZONES.map(zone => {
+  const avgBoxes = [], snotelBoxes = [];
+  for (const zone of ZONES) {
     const p = el("div", "panel");
     p.appendChild(el("h3", null, zone.label));
     const avgBox = el("div");
     avgBox.appendChild(el("div", "meta", "Loading the NWS mountain forecast…"));
     p.appendChild(avgBox);
     p.appendChild(buildCamSection(zone));
+    const sno = el("div", "zone-part");
+    sno.appendChild(el("p", "label", `SNOTEL, past ${SNOTEL_DAYS} days`));
+    const snotelBox = el("div");
+    snotelBox.appendChild(el("div", "meta", "Loading SNOTEL data…"));
+    sno.appendChild(snotelBox);
+    p.appendChild(sno);
     box.appendChild(p);
-    return avgBox;
-  });
+    avgBoxes.push(avgBox); snotelBoxes.push(snotelBox);
+  }
+  fillSnotel(snotelBoxes);                         // runs alongside the NWS forecast below
   try {
     const prod = await avgRequest;
     const tables = splitAvgTables(prod.productText, prod.issuanceTime);
