@@ -28,10 +28,9 @@ browser each time the page opens:
   webcams and Borealis Broadband's Arctic Valley camera (newest picture only; Arctic Valley
   links to its 24-hour loop on [Windy.com](https://www.windy.com/webcams/1668451794)).
 - SNOTEL snow depth, SWE (snow water equivalent) and temperature charts from USDA NRCS (past 7 days, hourly)
-- Avalanche observations: CNFAIC's own observations page, shown inside the dashboard
-  (CNFAIC's site allows that), plus a link to HPAC's (HPAC's site doesn't allow being shown
-  inside other pages). The page also has its own map and per-zone cards with "Read" check
-  boxes, which switch on only if the GitHub job below is allowed to copy observations.
+- Avalanche observations: buttons that open CNFAIC's and HPAC's observation pages on the
+  past week. The page also has its own map and per-zone cards with "Read" check boxes,
+  which switch on only if the GitHub job below is allowed to copy observations.
 
 ## The free GitHub job
 
@@ -44,7 +43,7 @@ can read them, so a free GitHub Actions job
 
 - `data/observations.json`: the last 7 days of observations for the dashboard's zones.
   **Off for now:** avalanche.org's observations API refuses requests that don't come from
-  the avalanche centers' own websites, so the page shows CNFAIC's observations page instead.
+  the avalanche centers' own websites, so the page links to the centers' observation pages instead.
 - `data/stations.json`: a week of hourly readings from Peak 3 and Alyeska's Summit, Max's
   and Mid stations. Alyeska's pages only show 24 hours, so their week builds up over the
   first week the job runs.
