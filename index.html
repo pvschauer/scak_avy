@@ -41,7 +41,8 @@
     of Washington upper-air maps.
     Webcams: CNFAIC (https://www.cnfaic.org/weather/), Alaska DOT&PF road weather
     cameras (https://roadweather.alaska.gov), Alyeska Resort (https://www.alyeskaresort.com/webcams/)
-    and Borealis Broadband's Arctic Valley camera (with a link to its loop on Windy.com).
+    and Borealis Broadband's Arctic Valley camera. Three of them also get Windy.com's free
+    24-hour loop player (https://api.windy.com/webcams/terms).
     Stations not in the NWS feed (Peak 3 from CNFAIC, and Alyeska's Summit, Max's and
       Mid from https://wxstns.net/wxstns/aknet/ALYESKA.html) are copied into
       data/stations.json by the same free GitHub job as the observations below.
@@ -262,6 +263,11 @@
   .cam { margin: 0; min-width: 0; }
   /* Same shape for every picture; "contain" shows the whole picture with black bars, no cropping */
   .cam img { aspect-ratio: 16 / 9; object-fit: contain; }
+  /* Windy's loop player is a small web page inside ours (an "iframe"), the same shape
+     as the pictures. On a phone it takes both columns so its buttons aren't too small,
+     and so does the picture before it, so the two sit one above the other with no gap. */
+  @media (max-width: 640px) { .cam.wide, .cam.has-loop { grid-column: span 2; } }
+  .cam iframe { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; background: #000; }
   .cam figcaption { font-size: 0.82rem; margin-top: 4px; }
   .cam .controls { margin: 4px 0 0; }
   /* Full-size webcam viewer (a "dialog": a box that opens on top of the page) */
@@ -497,7 +503,8 @@
       Elevations run low to high. Water = the new snow melted down. Precip type: S snow, R rain, I sleet, Z freezing rain, T thunderstorms.
       Weather station readings come from NWS (hourly, about 1 to 2 hours behind).
       SNOTEL readings come from <a href="https://www.nrcs.usda.gov/resources/data-and-reports/snow-and-water-interactive-map" target="_blank" rel="noopener">NRCS</a>
-      (hourly, provisional). SWE = snow water equivalent. Point at or tap a chart to read values.
+      (hourly, provisional). SWE = snow water equivalent. Point at or tap a chart to read values: all of a zone's
+      station charts show that same time together, and so do its SNOTEL charts.
     </details>
     <div class="zone-wx-grid" id="zone-wx"></div>
   </section>
@@ -545,7 +552,7 @@
     <a href="https://hpavalanche.org" target="_blank" rel="noopener">Hatcher Pass Avalanche Center (HPAC)</a>
     through the avalanche.org public API. Weather comes from NWS Anchorage, NOAA (NESDIS and the Ocean Prediction Center)
     and the University of Washington, and station readings from NWS, CNFAIC and Alyeska Resort. Webcams come from CNFAIC,
-    Alaska DOT&amp;PF road weather, Alyeska Resort and Borealis Broadband. Snow data comes from
+    Alaska DOT&amp;PF road weather, Alyeska Resort and Borealis Broadband (loops through Windy.com). Snow data comes from
     USDA NRCS SNOTEL. Observations are sent in by the public and
     the avalanche centers' staff through avalanche.org; they have not all been checked. This page is a summary. Always read the full
     forecast before you go.
@@ -606,12 +613,14 @@ const ZONES = [
 //     view    = which camera view at that site (0, 1, 2, ...), as in .../cameras/<view>
 //     DOT keeps about 24 hours of pictures for each view, so these get a loop too.
 //   type "img": any other webcam that is just one picture at a fixed address
-//     (Alyeska's, Borealis Broadband's Arctic Valley camera). No history here, so no loop
-//     on this page; some link to a loop that Windy.com keeps instead.
-//     url    = the picture
-//     page   = the page it comes from; source = that site's name, for its link
-//     when   = (optional) what to say about the picture's time
-//     loop   = (optional) a page somewhere else with a loop of this camera, as [text, address]
+//     (Alyeska's, Borealis Broadband's Arctic Valley camera). They keep no history, so
+//     this page can't build a loop for them.
+//     url     = the picture
+//     page    = the page it comes from; source = that site's name, for its link
+//     when    = (optional) what to say about the picture's time
+//     windyId = (optional) for a camera that Windy.com saves pictures from: the number in
+//               its Windy address, windy.com/webcams/<windyId>. Windy's free 24-hour loop
+//               player is then shown right after the picture (it starts stopped).
 // camLinks = (optional) extra webcam links shown under a zone's webcams, as [text, address].
 //
 // snotel = the NRCS SNOTEL stations graphed for each zone (up to 2 per zone).
@@ -640,7 +649,7 @@ const WX_ZONES = [
       { triplet: "641:AK:SNTL",  name: "Frostbite Bottom",   elev: 2690 },
       { triplet: "1091:AK:SNTL", name: "Independence Mine",  elev: 3450 },
     ] },
-  { label: "Front Range (Chugach State Park)",
+  { label: "Front Range",
     avgAreas: ["Chugach Front Range South"],
     stations: [
       // Penguin Peak is an Alaska DOT station above Turnagain Arm (CNFAIC's "Penguin")
@@ -655,13 +664,13 @@ const WX_ZONES = [
       { type: "cnfaic", id: "p3east",   page: "peak3",    minutes: [0],     name: "Peak 3, east" },
       { type: "cnfaic", id: "p3south",  page: "peak3",    minutes: [0],     name: "Peak 3, south" },
       // Borealis Broadband's camera at the Arctic Valley ski area (T-bar and Chair 2).
-      // "MEGA" = their 1280 x 960 picture. Windy.com saves its pictures, so the loop
-      // link goes there (Windy lists it as "Anchorage > North-east").
+      // "MEGA" = their 1280 x 960 picture. Windy.com saves its pictures, so Windy's
+      // loop player comes after it (Windy lists it as "Anchorage > North-east").
       { type: "img", url: "https://staticcams.borealisbroadband.net/ArcticValleyCam/MEGA",
         name: "Arctic Valley ski area", source: "Borealis Broadband",
         page: "https://www.borealisbroadband.net/cams/arcticvalleycam/",
         when: "Newest picture. Its date and time are printed across the top.",
-        loop: ["24-hour loop on Windy", "https://www.windy.com/webcams/1668451794"] },
+        windyId: "1668451794" },
     ],
     snotel: [
       { triplet: "1070:AK:SNTL", name: "Anchorage Hillside", elev: 1910 },
@@ -682,19 +691,19 @@ const WX_ZONES = [
         link: "https://wxstns.net/wxstns/aknet/ALYSUM.html" },
     ],
     // Alyeska Resort's own webcams (https://www.alyeskaresort.com/webcams/).
-    // Windy.com saves pictures from two of them, so those two link to Windy's 24-hour loop,
-    // like Arctic Valley. Matched Nov 28, 2026: Windy's "Alyeska > South" names Base6.jpg
+    // Windy.com saves pictures from two of them, so those two get Windy's 24-hour loop
+    // player, like Arctic Valley. Matched Nov 28, 2026: Windy's "Alyeska > South" names Base6.jpg
     // as its source; "Alyeska > North-east" shows the same lift tower and terminal as TopGBX.jpg.
     // (Windy's "Alyeska > West" is probably Turnagain Arm, but that couldn't be checked at night.)
     cams: [
       { type: "img", url: "https://www.alyeskaresort.com/webcamsfolder/TopGBX.jpg",    name: "Top of Glacier Bowl Express",
-        loop: ["24-hour loop on Windy", "https://www.windy.com/webcams/1715407147"] },
+        windyId: "1715407147" },
       { type: "img", url: "https://www.alyeskaresort.com/webcamsfolder/Chair4_4.jpg",  name: "Max's Mountain" },
       { type: "img", url: "https://www.alyeskaresort.com/webcamsfolder/TramUpper.jpg", name: "Upper Tram" },
       { type: "img", url: "https://www.alyeskaresort.com/webcamsfolder/NorthFace.jpg", name: "The North Face" },
       { type: "img", url: "https://www.alyeskaresort.com/webcamsfolder/Mombo.jpg",     name: "Denali view" },
       { type: "img", url: "https://www.alyeskaresort.com/webcamsfolder/Base6.jpg",     name: "Base of Glacier Bowl Express",
-        loop: ["24-hour loop on Windy", "https://www.windy.com/webcams/1705035340"] },
+        windyId: "1705035340" },
       { type: "img", url: "https://www.alyeskaresort.com/webcamsfolder/Turnagain.jpg", name: "Turnagain Arm" },
     ],
     camLinks: [
@@ -2116,6 +2125,32 @@ document.addEventListener("keydown", ev => {
   if (ev.key === "ArrowRight") showView(viewer.i + 1);
 });
 
+// Windy.com's free 24-hour loop player for a camera Windy saves pictures from.
+// It's a small web page inside ours (an "iframe"), with its own Play button; it
+// starts stopped. Free, no key needed. Windy's terms ask for the
+// "Webcams provided by windy.com" line: https://api.windy.com/webcams/terms
+function buildWindyFigure(cam) {
+  const fig = el("figure", "cam wide");
+  const frame = el("iframe");
+  frame.src = `https://webcams.windy.com/webcams/public/embed/player/${cam.windyId}/day`;
+  frame.title = cam.name + " webcam, 24-hour loop (Windy.com)";
+  frame.loading = "lazy";                        // load only when scrolled near
+  frame.allow = "fullscreen";                    // so its full-screen button works
+  fig.appendChild(frame);
+  const cap = el("figcaption");
+  cap.appendChild(el("b", null, cam.name + ": 24-hour loop"));
+  cap.appendChild(el("div", "meta",
+    "Press \u25B6 on the picture to play the last 24 hours. Windy's free player may show an ad."));
+  const controls = el("div", "controls");
+  controls.append("Webcams provided by ");
+  controls.appendChild(extLink("windy.com", "https://www.windy.com/"));
+  controls.append(" — ");
+  controls.appendChild(extLink("add a webcam", "https://www.windy.com/webcams/add"));
+  cap.appendChild(controls);
+  fig.appendChild(cap);
+  return fig;
+}
+
 // One webcam: picture, name, time, and buttons/links under it.
 function buildCamFigure(cam) {
   const fig = el("figure", "cam");
@@ -2143,7 +2178,6 @@ function buildCamFigure(cam) {
     when.textContent = cam.when || "Newest picture (Alyeska doesn't give its time).";
     img.onerror = () => { when.textContent = "Couldn't load this picture."; when.className = "warn"; };
     controls.appendChild(extLink((cam.source || "Alyeska") + " →", cam.page || "https://www.alyeskaresort.com/webcams/"));
-    if (cam.loop) controls.appendChild(extLink(cam.loop[0] + " →", cam.loop[1]));
     return fig;
   }
 
@@ -2198,7 +2232,12 @@ function buildCamSection(zone) {
     return sec;
   }
   const grid = el("div", "cam-grid");
-  zone.cams.forEach(cam => grid.appendChild(buildCamFigure(cam)));
+  zone.cams.forEach(cam => {
+    const fig = buildCamFigure(cam);
+    if (cam.windyId) fig.classList.add("has-loop");   // (for the phone layout, see the style section)
+    grid.appendChild(fig);
+    if (cam.windyId) grid.appendChild(buildWindyFigure(cam));   // its 24-hour loop, right after it
+  });
   sec.appendChild(grid);
   if (zone.camLinks) {
     const more = el("div", "meta");
@@ -2446,6 +2485,7 @@ function buildStationDetail(results) {
   const box = el("div");
   if (ok.length === 0) return { box, draw: () => {} };
   const view = { roseHours: 24 };                 // how far back the wind roses look
+  view.sync = new Map();                          // this zone's station charts point at the same time together
   view.setRoseHours = h => { view.roseHours = h; draw(); };
   function draw() { drawStationGraphs(box, ok, view); }
   return { box, draw };
@@ -2455,6 +2495,7 @@ function buildStationDetail(results) {
 // the zone, with the wind roses beside the charts on a wide screen (below them on a phone).
 function drawStationGraphs(body, stations, view) {
   body.replaceChildren();
+  view.sync.clear();                              // the charts are drawn fresh below, and each rejoins the group
   const t1 = akClock(Date.now()), t0 = t1 - STATION_DAYS * DAY;
   // One station's readings of one measurement, oldest first, in Alaska clock time.
   // "keep" is an optional extra test a reading has to pass.
@@ -2475,7 +2516,7 @@ function drawStationGraphs(body, stations, view) {
     const plot = el("div", "plot");
     wrap.appendChild(plot);
     charts.appendChild(wrap);
-    drawLineChart(plot, series, { title, t0, t1, ...opts });   // "...opts" adds the extra settings
+    drawLineChart(plot, series, { title, t0, t1, sync: view.sync, ...opts });   // "...opts" adds the extra settings
   };
 
   addChart("Air temperature (°F)", seriesFor("temp"),
@@ -2787,6 +2828,8 @@ const fmtVal = (v, unit, dp = 0) => unit === "dir" ? toCompass(v)
 //     ticks     = the values to mark on the side, e.g. [0, 90, 180, 270, 360]
 //     tickLabel = turns a tick value into text, e.g. 90 -> "E"
 //     dots      = true to draw a dot per reading instead of a line (wind direction)
+//     sync      = a "sync group" shared by several charts (a Map, see below). Pointing at
+//                 one chart in the group shows the same time on every chart in it.
 // Note: everything put into the SVG text is either a number or a name from WX_ZONES,
 // never text from the internet, so it is safe to build it as text.
 function drawLineChart(box, series, opts) {
@@ -2878,7 +2921,7 @@ function drawLineChart(box, series, opts) {
   box.innerHTML = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" ` +
                   `aria-label="${opts.title}, past ${SNOTEL_DAYS} days">${svg}</svg><div class="tip" hidden></div>`;
 
-  // Show the readings under the pointer in a small box ("tooltip").
+  // Show the readings at one time in a small box ("tooltip").
   const svgEl = box.querySelector("svg"), cross = svgEl.querySelector(".cross");
   const dots = svgEl.querySelectorAll(".dot"), tip = box.querySelector(".tip");
   const hide = () => {
@@ -2886,9 +2929,8 @@ function drawLineChart(box, series, opts) {
     dots.forEach(dot => dot.setAttribute("visibility", "hidden"));
     tip.hidden = true;
   };
-  const show = ev => {
-    const px = ev.clientX - svgEl.getBoundingClientRect().left;       // pointer x inside the chart
-    const t = opts.t0 + (px - m.l) / (W - m.l - m.r) * (opts.t1 - opts.t0);
+  // showAt(t): mark time t on THIS chart (the line, a dot per station, the box of values)
+  const showAt = t => {
     const rows = [];
     let shownT = null;
     series.forEach((s, i) => {
@@ -2910,10 +2952,27 @@ function drawLineChart(box, series, opts) {
     if (left + tip.offsetWidth > W) left = Math.max(0, x(shownT) - 10 - tip.offsetWidth);
     tip.style.left = left + "px";
   };
+
+  // Sync group: a Map of { chart box -> its showAt and hide }, shared by all of a zone's
+  // station charts (and, separately, its SNOTEL charts). Every chart adds itself when
+  // it's drawn; drawing it again (window resized) replaces its old entry.
+  // Like several CRBasic tables sharing one timestamp: one time, read from each.
+  const sync = opts.sync;
+  if (sync) sync.set(box, { showAt, hide });
+  // The pointer's position -> a time, then show that time on this chart, or on
+  // every chart in the group. A chart that's no longer on the page (redrawn after
+  // a station was switched off) is dropped from the group (.isConnected = still on the page).
+  const show = ev => {
+    const px = ev.clientX - svgEl.getBoundingClientRect().left;       // pointer x inside the chart
+    const t = opts.t0 + (px - m.l) / (W - m.l - m.r) * (opts.t1 - opts.t0);
+    if (!sync) { showAt(t); return; }
+    sync.forEach((chart, b) => b.isConnected ? chart.showAt(t) : sync.delete(b));
+  };
+  const hideAll = () => sync ? sync.forEach(chart => chart.hide()) : hide();
   svgEl.addEventListener("pointermove", show);    // mouse moving, or a finger dragging sideways
   svgEl.addEventListener("pointerdown", show);    // a tap
   // A mouse leaving hides it. On a phone it stays until you tap somewhere else.
-  svgEl.addEventListener("pointerleave", ev => { if (ev.pointerType === "mouse") hide(); });
+  svgEl.addEventListener("pointerleave", ev => { if (ev.pointerType === "mouse") hideAll(); });
   box.hideTip = hide;
 }
 
@@ -2945,6 +3004,10 @@ function buildSnotelSection(zone, snotel, box) {
   const many = sites.length > 1;
   const toggles = many ? buildSiteToggles("snotel", sites, () => render()) : null;
   let draws = [];                                 // one "draw" function per chart on screen
+  // The SNOTEL charts point at the same time together. They get their own group,
+  // apart from the station charts: SNOTEL keeps Alaska standard time all year, so
+  // in summer its times are an hour off from the station charts' clock time.
+  const sync = new Map();
 
   // Build the lines and charts for the sites that are switched on.
   // Runs now, and again whenever a box is ticked.
@@ -2952,6 +3015,7 @@ function buildSnotelSection(zone, snotel, box) {
     const shown = sites.filter(s => isShown("snotel", s.st));
     const parts = toggles ? [toggles] : [];
     draws = [];
+    sync.clear();                                 // charts are rebuilt below and rejoin the group
     if (shown.length === 0) {
       parts.push(el("div", "meta", "All SNOTEL sites are switched off. Tick one above to see it."));
       box.replaceChildren(...parts);
@@ -3010,7 +3074,7 @@ function buildSnotelSection(zone, snotel, box) {
       wrap.appendChild(plot);
       if (c.note) wrap.appendChild(el("div", "meta", c.note));
       parts.push(wrap);
-      draws.push(() => drawLineChart(plot, seriesFor(c.code), { ...c, t0: snotel.start, t1: snotel.end }));
+      draws.push(() => drawLineChart(plot, seriesFor(c.code), { ...c, t0: snotel.start, t1: snotel.end, sync }));
     }
     box.replaceChildren(...parts);
     draws.forEach(draw => draw());                // draw now that the charts are on the page and know their width

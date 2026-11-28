@@ -18,6 +18,8 @@ browser each time the page opens:
 - Weather station readings: a current conditions table, then a week of temperature,
   humidity, wind speed, gust and wind direction graphs with all of a zone's stations on the same
   charts (like the SNOTEL charts), plus a wind rose per station (past 24 hours or 7 days).
+  Pointing at one chart shows the readings at that time on all of the zone's station charts
+  (the SNOTEL charts do the same among themselves).
   Most stations come from NWS. Peak 3 (CNFAIC) and Alyeska's Summit, Max's and Mid stations
   aren't in the NWS feed, so they come from the copy described below. Glen Alps is hidden
   until you tick its box above the Front Range table.
@@ -27,9 +29,10 @@ browser each time the page opens:
 - Webcams from CNFAIC and the [Alaska DOT&PF road weather site](https://roadweather.alaska.gov),
   each with a picture loop (CNFAIC: last 6 hours; DOT: last 12 hours, one picture per hour).
   Tap a DOT picture to step through every camera view at that site. Alyeska Resort's
-  webcams and Borealis Broadband's Arctic Valley camera show the newest picture only. Where
-  [Windy.com](https://www.windy.com/webcams/1668451794) keeps a 24-hour loop of one of them
-  (Arctic Valley, and Alyeska's Top and Base of Glacier Bowl Express), the picture has a link to it.
+  webcams and Borealis Broadband's Arctic Valley camera show the newest picture. Where
+  [Windy.com](https://www.windy.com/webcams/1668451794) saves pictures from one of them
+  (Arctic Valley, and Alyeska's Top and Base of Glacier Bowl Express), Windy's free 24-hour loop
+  player sits right after the picture. It starts stopped; press play on it.
 - SNOTEL snow depth, SWE (snow water equivalent) and temperature charts from USDA NRCS (past 7 days, hourly)
 - Avalanche observations: buttons that open CNFAIC's and HPAC's observation pages on the
   past week. The page also has its own map and per-zone cards with "Read" check boxes,
