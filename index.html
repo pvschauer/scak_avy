@@ -310,6 +310,7 @@
   .key.s2 { border-color: var(--series-2); }
   .key.s3 { border-color: var(--series-3); }
   .key.s4 { border-color: var(--series-4); }
+  .key.gust { border-top-style: dashed; }
   .chart { margin-top: 10px; }
   .chart-title { font-size: 0.85rem; font-weight: 600; }
   .plot { position: relative; }                    /* so the tooltip can be placed inside it */
@@ -323,6 +324,7 @@
   .plot .line.s2 { stroke: var(--series-2); }
   .plot .line.s3 { stroke: var(--series-3); }
   .plot .line.s4 { stroke: var(--series-4); }
+  .plot .line.gust { stroke-width: 1.5; stroke-dasharray: 4 3; opacity: 0.85; }   /* gusts: dashed */
   .plot .cross { stroke: var(--muted); stroke-width: 1; }
   .plot .dot { stroke: var(--card); stroke-width: 2; }   /* a ring of card color around each dot */
   .plot .dot.s1 { fill: var(--series-1); }
@@ -2555,6 +2557,7 @@ function drawStationGraphs(body, stations, view) {
   const addChart = (title, series, opts) => {
     const wrap = el("div", "chart");
     wrap.appendChild(el("div", "chart-title", title));
+    if (opts.note) wrap.appendChild(el("div", "meta", opts.note));
     const plot = el("div", "plot");
     wrap.appendChild(plot);
     charts.appendChild(wrap);
@@ -2565,15 +2568,20 @@ function drawStationGraphs(body, stations, view) {
            { unit: "°F", minSpan: 20, ref: 32, refLabel: "freezing" });
   addChart("Relative humidity (%)", seriesFor("rh"),
            { unit: "%", range: [0, 100], ticks: [0, 50, 100], height: 110 });
-  // Wind speed and gusts get their own charts (four lines on one chart is hard to read),
-  // but the same scale, so the same height means the same mph on both.
-  // .flatMap() joins the lists of values into one long list.
-  const speeds = seriesFor("wind"), gusts = seriesFor("gust");
-  const windMax = Math.max(20, ...speeds.concat(gusts).flatMap(s => s.pts.map(p => p.v)));
+  // Wind speed and gusts on ONE chart (Paul's choice, Nov 28, 2026): each station's
+  // sustained speed is a solid line and its gusts a dashed line in the same color
+  // (the "gust" class in the style section draws it dashed). The gust labels on
+  // the right end say "gust" so they can't be mistaken for a speed.
+  // .flatMap() makes one flat list of [speed, gust] pairs for every station.
+  const wind = stations.flatMap(r => [
+    { name: r.st.name + " speed", cls: r.cls, pts: pts(r.obs, "wind") },
+    { name: r.st.name + " gust", cls: r.cls + " gust", pts: pts(r.obs, "gust"), endText: v => Math.round(v) + " gust" },
+  ]);
+  const windMax = Math.max(20, ...wind.flatMap(s => s.pts.map(p => p.v)));
   const windTicks = niceTicks(0, windMax, 4);
-  const windScale = { unit: "mph", range: [0, windTicks[windTicks.length - 1]], ticks: windTicks };
-  addChart("Wind speed (mph)", speeds, windScale);
-  addChart("Wind gusts (mph)", gusts, windScale);
+  addChart("Wind speed and gusts (mph)", wind,
+           { unit: "mph", range: [0, windTicks[windTicks.length - 1]], ticks: windTicks, height: 190,
+             note: "Solid line = sustained speed, dashed line = gusts." });
   // Direction means nothing when it's calm, so leave those readings out
   const DIR_TICKS = { 0: "N", 90: "E", 180: "S", 270: "W", 360: "N" };
   addChart("Wind direction (blowing from)", seriesFor("dir", o => !(o.wind !== null && o.wind < 1)),
@@ -2944,15 +2952,22 @@ function drawLineChart(box, series, opts) {
   // Latest value at the right end of each line. If two labels would overlap,
   // push them apart so both can be read. A line that stopped more than 6 hours
   // before the end of the chart gets no label, so an old value isn't read as current.
+  // A series can say how its label reads (endText), e.g. "35 gust".
   const ends = series.filter(s => s.pts.length && opts.t1 - s.pts[s.pts.length - 1].t <= 6 * HOUR).map(s => {
     const p = s.pts[s.pts.length - 1];
-    return { x: x(p.t), y: y(p.v), v: p.v };
+    return { x: x(p.t), y: y(p.v), text: s.endText ? s.endText(p.v) : fmtVal(p.v, opts.unit, opts.decimals) };
   });
-  if (ends.length === 2 && Math.abs(ends[0].y - ends[1].y) < 12) {
-    const mid = (ends[0].y + ends[1].y) / 2, top = ends[0].y <= ends[1].y ? 0 : 1;
-    ends[top].y = mid - 6; ends[1 - top].y = mid + 6;
+  // Spread the labels so none overlap: top to bottom, push each one down until it's
+  // at least GAP pixels below the one above it. Then, bottom to top, keep the
+  // lowest one inside the chart and push the others up to make room.
+  const GAP = 12;
+  ends.sort((a, b) => a.y - b.y);
+  for (let i = 1; i < ends.length; i++) ends[i].y = Math.max(ends[i].y, ends[i - 1].y + GAP);
+  for (let i = ends.length - 1; i >= 0; i--) {
+    const limit = i === ends.length - 1 ? H - m.b : ends[i + 1].y - GAP;
+    ends[i].y = Math.min(ends[i].y, limit);
   }
-  for (const e of ends) svg += `<text class="end" x="${r1(e.x + 5)}" y="${r1(e.y + 4)}">${fmtVal(e.v, opts.unit, opts.decimals)}</text>`;
+  for (const e of ends) svg += `<text class="end" x="${r1(e.x + 5)}" y="${r1(e.y + 4)}">${e.text}</text>`;
 
   // Hover layer: a vertical line, a dot per series, and an invisible rectangle
   // that catches the mouse or finger.

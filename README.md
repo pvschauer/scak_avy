@@ -20,7 +20,7 @@ browser each time the page opens:
 - NWS Anchorage Area Forecast Discussion and Avalanche Weather Guidance (mountain forecast
   by elevation band, with 48-hour new snow and water totals)
 - Weather station readings: a current conditions table, then a week of temperature,
-  humidity, wind speed, gust and wind direction graphs with all of a zone's stations on the same
+  humidity, wind (sustained speed solid, gusts dashed, on one graph) and wind direction graphs with all of a zone's stations on the same
   charts (like the SNOTEL charts), plus a wind rose per station (past 24 hours or 7 days).
   Pointing at one chart shows the readings at that time on all of the zone's station charts
   (the SNOTEL charts do the same among themselves).
