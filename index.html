@@ -7,7 +7,7 @@
     Every time it opens (or you press "Refresh"), it pulls the latest data and draws:
       1. Zone cards: avalanche danger, problems and bottom line for four zones
       2. Regional weather: NWS forecast discussion, mountain weather summary,
-         satellite loops (GeoColor and infrared), upper-air maps
+         satellite loops (GeoColor and infrared), surface maps, upper-air maps
       3. Zone weather, one full-width card per zone (Girdwood and Turnagain Pass
          separately): webcams, NWS mountain forecast, weather stations (a week of
          graphs and a wind rose, like the CNFAIC station pages), SNOTEL graphs
@@ -32,7 +32,9 @@
       https://api.weather.gov/products/types/AVG/locations/AFC
     and mountain weather station readings
       https://api.weather.gov/stations/<id>/observations
-    NOAA/NESDIS STAR satellite images and University of Washington upper-air maps.
+    NOAA/NESDIS STAR satellite images, surface maps from NOAA's Ocean Prediction
+    Center and NWS Anchorage (https://www.weather.gov/afc/surface), and University
+    of Washington upper-air maps.
     Webcams: CNFAIC (https://www.cnfaic.org/weather/), Alaska DOT&PF road weather
     cameras (https://roadweather.alaska.gov), Alyeska Resort (https://www.alyeskaresort.com/webcams/)
     and Borealis Broadband's Arctic Valley camera, shown in Windy.com's free loop player
@@ -42,11 +44,11 @@
       data/stations.json by the same free GitHub job as the observations below.
     SNOTEL: NRCS Air and Water Database (AWDB) web service
       https://wcc.sc.egov.usda.gov/awdbRestApi/services/v1/data
-    Observations: avalanche.org observations API (https://api.avalanche.org/obs/v1/public),
-      copied every 30 minutes into data/observations.json by a free GitHub job
-      (.github/workflows/observations.yml), because avalanche.org only lets the
-      centers' own websites read it from a browser. Map: Leaflet + USGS topo tiles
-      (https://basemap.nationalmap.gov).
+    Observations: CNFAIC's observations page (https://www.cnfaic.org/observations/),
+      shown in a frame. The page can also show its own map and cards from a copy in
+      data/observations.json (avalanche.org observations API, copied by a free GitHub
+      job), but avalanche.org refused that copy (Nov 28, 2026), so that part is off.
+      Map: Leaflet + USGS topo tiles (https://basemap.nationalmap.gov).
 
   Always read the full forecast from the avalanche center before going out.
 -->
@@ -210,6 +212,11 @@
   .ua-grid figcaption { font-size: 0.85rem; color: var(--muted); margin-top: 4px; }
   .ua-grid .sat-title { color: var(--text); margin: 0; }   /* the level name above each loop */
   .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; font-size: 0.85rem; }
+  /* Surface maps: the two maps one under the other, like the satellite loops */
+  .sfc-stack { display: grid; gap: 22px; }
+  .sfc-stack figure { margin: 0; min-width: 0; }
+  #opc-img { max-width: 1220px; }                 /* half its real width: still sharp, fits a big screen */
+  #sfc-img { max-width: 1000px; }
 
   /* ---------- ZONE WEATHER SECTION ---------- */
   /* One zone per row, full width, on every screen size (Paul's choice, Nov 27, 2026) */
@@ -304,6 +311,7 @@
   .station-toggles { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 0.85rem; margin: 0 0 6px; }
   .station-toggles label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
   .station-toggles input { width: 18px; height: 18px; margin: 0; }
+  .station-toggles .key { margin-right: 0; }
   .rose-name { font-size: 0.85rem; font-weight: 600; margin: 10px 0 2px; }
   .plot .halo { paint-order: stroke; stroke: var(--card); stroke-width: 3px; }  /* label readable over the wedges */
   .rose .wedge { stroke: var(--card); stroke-width: 1.5; }   /* a thin gap between pieces */
@@ -325,6 +333,9 @@
 
   /* ---------- AVALANCHE OBSERVATIONS ---------- */
   .obs-map { height: 420px; border-radius: 6px; background: var(--line); }
+  /* CNFAIC's own observations page, shown inside ours (see loadObservations) */
+  .obs-frame { display: block; width: 100%; height: 80vh; min-height: 520px; max-height: 900px;
+               border: 1px solid var(--line); border-radius: 6px; background: #fff; }
   .obs-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 0.85rem; margin-top: 8px; }
   /* A round dot in the kind's color, with a white ring like the dots on the map */
   .obs-dot { display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 50%;
@@ -419,14 +430,35 @@
       </div>
     </div>
 
-    <!-- 4. Upper-air maps, top of the atmosphere down -->
+    <!-- 4. Surface maps: OPC North Pacific, then NWS Alaska analyses and forecasts in tabs -->
+    <div class="panel">
+      <h3>Surface maps</h3>
+      <div class="sfc-stack">
+        <figure>
+          <figcaption class="sat-title">North Pacific surface analysis</figcaption>
+          <a id="opc-link" target="_blank" rel="noopener"><img id="opc-img" class="wx-img" alt="North Pacific surface analysis map"></a>
+          <figcaption class="meta">The newest analysis, updated every 6 hours. Tap the map to open it full size.
+            <a href="https://ocean.weather.gov/Pac_tab.php" target="_blank" rel="noopener">NOAA Ocean Prediction Center →</a></figcaption>
+        </figure>
+        <figure>
+          <figcaption class="sat-title">Alaska surface analysis and forecast</figcaption>
+          <div class="seg" id="sfc-tabs" role="group" aria-label="Pick a map"></div>
+          <div class="meta" id="sfc-note"></div>
+          <a id="sfc-link" target="_blank" rel="noopener"><img id="sfc-img" class="wx-img" alt="Alaska surface map"></a>
+          <figcaption class="meta">Each map's date and time are printed in its lower-left corner. Tap the map to open it full size.
+            <a href="https://www.weather.gov/afc/surface" target="_blank" rel="noopener">NWS Anchorage →</a></figcaption>
+        </figure>
+      </div>
+    </div>
+
+    <!-- 5. Upper-air maps, top of the atmosphere down -->
     <div class="panel">
       <h3>Upper-air maps (satellite + observations + GFS analysis)</h3>
       <div class="ua-grid" id="ua-grid"></div>
       <div class="meta">Source: <a href="https://a.atmos.washington.edu/~ovens/loops/" target="_blank" rel="noopener">University of Washington Atmospheric Sciences</a>. Updated every 3 hours. Play loop shows the last 24 hours.</div>
     </div>
 
-    <!-- 5. Link out to Mountain Weather's Alaska page (a link hub; it has no data feed to pull from) -->
+    <!-- 6. Link out to Mountain Weather's Alaska page (a link hub; it has no data feed to pull from) -->
     <div class="panel">
       <a href="https://www.mountainweather.com/mountain-states/alaska/" target="_blank" rel="noopener">Alaska Mountain Weather (mountainweather.com) →</a>
     </div>
@@ -451,7 +483,7 @@
 
   <!-- AVALANCHE OBSERVATIONS: a map, then one panel per zone. Filled in by the script. -->
   <section class="wx" aria-label="Avalanche observations">
-    <h2 class="wx-title">Avalanche observations, past 7 days</h2>
+    <h2 class="wx-title" id="obs-title">Avalanche observations</h2>
     <div class="meta" id="obs-meta">Loading observations…</div>
     <div class="panel" id="obs-map-panel">
       <div id="obs-map" class="obs-map" role="region" aria-label="Map of observations"></div>
@@ -481,7 +513,7 @@
     Forecasts come from the
     <a href="https://www.cnfaic.org" target="_blank" rel="noopener">Chugach Avalanche Center (CNFAIC)</a> and
     <a href="https://hpavalanche.org" target="_blank" rel="noopener">Hatcher Pass Avalanche Center (HPAC)</a>
-    through the avalanche.org public API. Weather comes from NWS Anchorage, NOAA/NESDIS
+    through the avalanche.org public API. Weather comes from NWS Anchorage, NOAA (NESDIS and the Ocean Prediction Center)
     and the University of Washington, and station readings from NWS, CNFAIC and Alyeska Resort. Webcams come from CNFAIC,
     Alaska DOT&amp;PF road weather, Alyeska Resort and Borealis Broadband (through Windy.com). Snow data comes from
     USDA NRCS SNOTEL. Observations are sent in by the public and
@@ -527,7 +559,9 @@ const ZONES = [
 //     copy     = instead of id: the station's name in data/stations.json, for stations that
 //                aren't in the NWS feed. A free GitHub job copies those (see the README).
 //     link     = (optional) the page the station name opens. Default: its NWS history page.
-//     optional = true: hidden until you tick its box above the table (remembered in this browser)
+//     optional = true: starts switched off (Glen Alps). In a zone with more than one
+//                station, every station gets an on/off box above the table, and what
+//                you pick is remembered in this browser. SNOTEL sites get the same boxes.
 //   Elevations are in feet, as NWS (or the station's own page) lists them.
 //
 // cams = the webcams shown in each zone's weather panel. Two kinds:
@@ -1231,6 +1265,72 @@ function runLoop(key, imgEl, label, btn, frames, word) {
     if (playing) { satTimers[key] = setInterval(step, 400); btn.textContent = "Pause"; }
     else { clearInterval(satTimers[key]); btn.textContent = "Play"; }
   };
+}
+
+// --- Surface maps ---
+// 1. The Ocean Prediction Center's North Pacific surface analysis: one picture
+//    at a fixed address that OPC replaces every 6 hours.
+// 2. NWS Anchorage's Alaska surface maps, the same pictures as the tabs on
+//    https://www.weather.gov/afc/surface. They're saved at fixed addresses on
+//    NOAA's "fax" server (old radiofax chart names):
+//      PYCA00/01/02/03 = the analyses for 00, 06, 12 and 18 UTC. Each file keeps the
+//        latest map for that time of day, so together they are the last 24 hours.
+//        Each one shows up about 4 hours after its time (the 06Z map of Nov 27 says
+//        "created 09:45 UTC").
+//      PPBE00 = 24-hour forecast, PWBI99 = 48-hour, PWBM99 = 96-hour.
+//    The tabs list the analyses oldest to newest, then the forecasts, and open on
+//    the newest analysis. Which one is newest is worked out from the clock, so in
+//    the hour or so around a new map it can be off; the time printed on each map
+//    is always right.
+const FAX = "https://tgftp.nws.noaa.gov/fax/";
+const SFC_FORECASTS = [
+  { label: "24 h forecast", file: "PPBE00" },
+  { label: "48 h forecast", file: "PWBI99" },
+  { label: "96 h forecast", file: "PWBM99" },
+];
+function loadSurfaceMaps() {
+  const stamp = `?t=${Date.now()}`;               // ask for a fresh copy, not one the browser saved
+  const opcUrl = "https://ocean.weather.gov/shtml/P_full_00hrsfc.gif";
+  document.getElementById("opc-img").src = opcUrl + stamp;
+  document.getElementById("opc-link").href = opcUrl;
+
+  // The newest analysis: 4 hours ago, rounded down to a multiple of 6 hours (UTC)
+  const sixH = 6 * HOUR;
+  const newest = Math.floor((Date.now() - 4 * HOUR) / sixH) * sixH;
+  const tabs = [];
+  for (let k = 3; k >= 0; k--) {                  // oldest first
+    const t = new Date(newest - k * sixH);
+    const hh = t.getUTCHours();                   // 0, 6, 12 or 18
+    tabs.push({
+      label: `${pad(hh)}Z` + (k === 0 ? " (newest)" : ""),
+      file: `PYCA0${hh / 6}`,                    // 00Z -> PYCA00, 06Z -> PYCA01, ...
+      note: `Analysis for ${fmtTime(t.toISOString())} Alaska time (${pad(hh)}Z).`,
+    });
+  }
+  SFC_FORECASTS.forEach(f => tabs.push({ ...f, note: "Forecast map. Its valid time is printed on the map." }));
+
+  const box = document.getElementById("sfc-tabs");
+  const img = document.getElementById("sfc-img");
+  const link = document.getElementById("sfc-link");
+  const note = document.getElementById("sfc-note");
+  const buttons = tabs.map((tab, i) => {
+    const b = el("button", null, tab.label);
+    b.type = "button";
+    b.onclick = () => pick(i);
+    return b;
+  });
+  box.replaceChildren(...buttons);
+  function pick(i) {
+    const url = FAX + tabs[i].file + ".gif";
+    img.src = url + stamp;
+    link.href = url;
+    note.textContent = tabs[i].note;
+    note.className = "meta";
+    img.alt = "Alaska surface map: " + tabs[i].label;
+    buttons.forEach((b, j) => b.setAttribute("aria-pressed", i === j));   // highlights the chosen tab
+  }
+  img.onerror = () => { note.textContent = "Couldn't load this map from NOAA."; note.className = "warn"; };
+  pick(3);                                        // open on the newest analysis
 }
 
 // --- Upper-air maps (University of Washington) ---
@@ -2065,16 +2165,40 @@ function buildStationRow(st, obs, keyCls) {
   return tr;
 }
 
-// Which optional stations are switched on, saved in this browser (like a
-// setting). A list of station names, e.g. ["Glen Alps"]. Off unless ticked.
-const SHOWN_KEY = "scak-stations-shown";
-function shownStations() {
-  try { return new Set(JSON.parse(localStorage.getItem(SHOWN_KEY)) || []); } catch (e) { return new Set(); }
+// Which weather stations and SNOTEL sites are switched on or off, saved in this
+// browser (like a setting), e.g. { "station:Glen Alps": true, "snotel:Tincan": false }.
+// "kind" (station or snotel) keeps the two lists apart. A site that was never
+// switched uses its default: on, except "optional" ones (Glen Alps), which start off.
+// (loadSaved and save are in the Observations part below.)
+const SHOWN_KEY = "scak-sites-shown";
+function isShown(kind, st) {
+  const saved = loadSaved(SHOWN_KEY, {});
+  const k = kind + ":" + st.name;
+  return k in saved ? saved[k] : !st.optional;
 }
-function setStationShown(name, on) {
-  const set = shownStations();
-  if (on) set.add(name); else set.delete(name);
-  try { localStorage.setItem(SHOWN_KEY, JSON.stringify([...set])); } catch (e) { /* can't save here */ }
+function setShown(kind, st, on) {
+  const saved = loadSaved(SHOWN_KEY, {});
+  saved[kind + ":" + st.name] = on;
+  save(SHOWN_KEY, saved);
+}
+
+// A row of check boxes, one per site, for a zone with more than one station
+// (or SNOTEL site). Each box has the site's chart color next to it.
+//   sites    = [{ st, cls }]: the site's settings and its color class (s1, s2 ...)
+//   onChange = what to run after a box is ticked or unticked (redraw the table and charts)
+function buildSiteToggles(kind, sites, onChange) {
+  const row = el("div", "station-toggles");
+  row.appendChild(el("span", "meta", "Show:"));
+  for (const s of sites) {
+    const label = el("label");
+    const box = el("input");
+    box.type = "checkbox";
+    box.checked = isShown(kind, s.st);
+    box.onchange = () => { setShown(kind, s.st, box.checked); onChange(); };
+    label.append(box, el("span", "key " + s.cls), `${s.st.name} (${commas(s.st.elev)} ft)`);
+    row.appendChild(label);
+  }
+  return row;
 }
 
 // Fill one zone's station box. Each station is fetched separately, side by
@@ -2090,23 +2214,19 @@ async function fillStations(zone, box) {
   const results = await Promise.all(zone.stations.map((st, i) =>
     getStationObs(st).then(obs => ({ st, obs, cls: "s" + (i + 1) }), () => ({ st, obs: null, cls: "s" + (i + 1) }))));
 
-  // A check box for each optional station (Glen Alps), above the table
-  const toggles = el("div", "station-toggles");
-  for (const r of results.filter(r => r.st.optional)) {
-    const label = el("label");
-    const box2 = el("input");
-    box2.type = "checkbox";
-    box2.checked = shownStations().has(r.st.name);
-    box2.onchange = () => { setStationShown(r.st.name, box2.checked); render(); };
-    label.append(box2, `Show ${r.st.name} (${commas(r.st.elev)} ft)`);
-    toggles.appendChild(label);
-  }
+  // On/off check boxes above the table, if the zone has more than one station
+  const toggles = results.length > 1 ? buildSiteToggles("station", results, () => render()) : null;
 
   let detail = null;
   // Build the table and charts from the stations that are switched on.
   // Runs now, and again whenever a box is ticked.
   function render() {
-    const shown = results.filter(r => !r.st.optional || shownStations().has(r.st.name));
+    const shown = results.filter(r => isShown("station", r.st));
+    if (shown.length === 0) {
+      detail = null;
+      box.replaceChildren(toggles, el("div", "meta", "All stations are switched off. Tick one above to see it."));
+      return;
+    }
     const table = el("table", "avg avg-sum");
     const head = el("tr");
     ["Station", "Temp, °F", "Wind, mph", "As of"].forEach(h => head.appendChild(el("th", null, h)));
@@ -2115,19 +2235,19 @@ async function fillStations(zone, box) {
     // The table only uses the last 24 hours. "obs &&" keeps a failed station as null.
     const dayAgo = Date.now() - 24 * HOUR;
     shown.forEach(({ st, obs, cls }) => body.appendChild(
-      buildStationRow(st, obs && obs.filter(o => o.t >= dayAgo), shown.length > 1 ? cls : null)));
+      buildStationRow(st, obs && obs.filter(o => o.t >= dayAgo), results.length > 1 ? cls : null)));
     table.appendChild(body);
     const wrap = el("div", "table-wrap");
     wrap.appendChild(table);
     detail = buildStationDetail(shown);
     const parts = [wrap, el("div", "meta",
       "Big number = latest reading; small line = last 24 hours. Tap a station name for its history page."), detail.box];
-    if (toggles.childElementCount) parts.unshift(toggles);
+    if (toggles) parts.unshift(toggles);
     box.replaceChildren(...parts);
     detail.draw();                                 // draw now that the charts know their width
   }
   render();
-  chartDrawers.push(() => detail.draw());          // and again if the window changes size
+  chartDrawers.push(() => detail && detail.draw()); // and again if the window changes size
 }
 
 // ---------- A week of graphs and a wind rose for each zone's stations ----------
@@ -2646,68 +2766,88 @@ window.addEventListener("resize", () => {
 });
 
 // The SNOTEL part of one zone panel: a line of latest readings per station,
-// then charts of snow depth, SWE and air temperature.
+// then charts of snow depth, SWE and air temperature. With more than one site,
+// check boxes above switch each site on or off (saved in this browser).
 function buildSnotelSection(zone, snotel, box) {
-  box.replaceChildren();
   const first = list => (list && list.length) ? list[0] : null;
   const last = list => (list && list.length) ? list[list.length - 1] : null;
+  // Each site keeps its color (s1, s2) by its place in the full list
+  const sites = zone.snotel.map((st, i) => ({ st, cls: "s" + (i + 1) }));
+  const many = sites.length > 1;
+  const toggles = many ? buildSiteToggles("snotel", sites, () => render()) : null;
+  let draws = [];                                 // one "draw" function per chart on screen
 
-  zone.snotel.forEach((st, i) => {
-    const d = snotel.stations[st.triplet] || {};
-    const depth = last(d.SNWD), swe = last(d.WTEQ), temp = last(d.TOBS);
-    const parts = [];
-    if (depth) parts.push(`${Math.round(depth.v)} in of snow (${signed(depth.v - first(d.SNWD).v, 0)} in this week)`);
-    if (swe) parts.push(`SWE ${swe.v.toFixed(1)} in (${signed(swe.v - first(d.WTEQ).v, 1)})`);
-    if (temp) {
-      // If the temperature is older than the snow depth (Tincan sends it in patches),
-      // say when it's from, so it isn't mistaken for the latest reading.
-      const stale = depth && depth.t - temp.t > 2 * HOUR;
-      parts.push(`${Math.round(temp.v)}°F` + (stale ? ` (at ${snoTime(temp.t)})` : ""));
+  // Build the lines and charts for the sites that are switched on.
+  // Runs now, and again whenever a box is ticked.
+  function render() {
+    const shown = sites.filter(s => isShown("snotel", s.st));
+    const parts = toggles ? [toggles] : [];
+    draws = [];
+    if (shown.length === 0) {
+      parts.push(el("div", "meta", "All SNOTEL sites are switched off. Tick one above to see it."));
+      box.replaceChildren(...parts);
+      return;
     }
-    const line = el("div", "snotel-now");
-    if (zone.snotel.length > 1) line.appendChild(el("span", "key s" + (i + 1)));   // matches the chart line
-    line.appendChild(el("b", null, st.name));
-    line.append(` (${commas(st.elev)} ft): `);
-    if (parts.length === 0) {
-      line.append("no readings this week. ");
-    } else {
-      const newest = Math.max(...[depth, swe, temp].filter(Boolean).map(p => p.t));
-      line.append(parts.join(", ") + `. As of ${snoTime(newest)}. `);
-      if (snotel.end - newest > 6 * HOUR) line.appendChild(el("span", "warn", "No new data for 6+ hours. "));
-    }
-    line.appendChild(extLink("NRCS →", `https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=${st.triplet.split(":")[0]}`));
-    box.appendChild(line);
-  });
 
-  // The stations' readings for one element, as chart series
-  const seriesFor = code => zone.snotel.map((st, i) => ({
-    name: st.name, cls: "s" + (i + 1),
-    pts: (snotel.stations[st.triplet] || {})[code] || [],
-  }));
-  // SWE (snow water equivalent) = how much water is in the snowpack. It rises
-  // when snow or rain is added and barely changes when new snow settles, so it
-  // shows how heavy the new load is better than snow depth does. Only stations
-  // with a snow pillow measure it, so the SWE chart lists any station without readings.
-  const noSwe = zone.snotel.filter(st => !((snotel.stations[st.triplet] || {}).WTEQ || []).length).map(st => st.name);
-  const charts = [
-    { title: "Snow depth (in)", code: "SNWD", unit: "in", minSpan: 10 },
-    { title: "Snow water equivalent, SWE (in)", code: "WTEQ", unit: "in", minSpan: 2, decimals: 1,
-      skip: noSwe.length === zone.snotel.length,                  // no station here measures it
-      note: noSwe.length ? `No SWE readings from ${noSwe.join(" or ")} (no snow pillow there).` : "" },
-    { title: "Air temperature (°F)", code: "TOBS", unit: "°F", minSpan: 20, ref: 32, refLabel: "freezing" },
-  ];
-  for (const c of charts) {
-    if (c.skip) continue;
-    const wrap = el("div", "chart");
-    wrap.appendChild(el("div", "chart-title", c.title));
-    const plot = el("div", "plot");
-    wrap.appendChild(plot);
-    if (c.note) wrap.appendChild(el("div", "meta", c.note));
-    box.appendChild(wrap);
-    const draw = () => drawLineChart(plot, seriesFor(c.code), { ...c, t0: snotel.start, t1: snotel.end });
-    draw();
-    chartDrawers.push(draw);
+    for (const { st, cls } of shown) {
+      const d = snotel.stations[st.triplet] || {};
+      const depth = last(d.SNWD), swe = last(d.WTEQ), temp = last(d.TOBS);
+      const bits = [];
+      if (depth) bits.push(`${Math.round(depth.v)} in of snow (${signed(depth.v - first(d.SNWD).v, 0)} in this week)`);
+      if (swe) bits.push(`SWE ${swe.v.toFixed(1)} in (${signed(swe.v - first(d.WTEQ).v, 1)})`);
+      if (temp) {
+        // If the temperature is older than the snow depth (Tincan sends it in patches),
+        // say when it's from, so it isn't mistaken for the latest reading.
+        const stale = depth && depth.t - temp.t > 2 * HOUR;
+        bits.push(`${Math.round(temp.v)}°F` + (stale ? ` (at ${snoTime(temp.t)})` : ""));
+      }
+      const line = el("div", "snotel-now");
+      if (many) line.appendChild(el("span", "key " + cls));   // matches the chart line
+      line.appendChild(el("b", null, st.name));
+      line.append(` (${commas(st.elev)} ft): `);
+      if (bits.length === 0) {
+        line.append("no readings this week. ");
+      } else {
+        const newest = Math.max(...[depth, swe, temp].filter(Boolean).map(p => p.t));
+        line.append(bits.join(", ") + `. As of ${snoTime(newest)}. `);
+        if (snotel.end - newest > 6 * HOUR) line.appendChild(el("span", "warn", "No new data for 6+ hours. "));
+      }
+      line.appendChild(extLink("NRCS →", `https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=${st.triplet.split(":")[0]}`));
+      parts.push(line);
+    }
+
+    // The shown sites' readings for one element, as chart series
+    const seriesFor = code => shown.map(({ st, cls }) => ({
+      name: st.name, cls,
+      pts: (snotel.stations[st.triplet] || {})[code] || [],
+    }));
+    // SWE (snow water equivalent) = how much water is in the snowpack. It rises
+    // when snow or rain is added and barely changes when new snow settles, so it
+    // shows how heavy the new load is better than snow depth does. Only stations
+    // with a snow pillow measure it, so the SWE chart lists any station without readings.
+    const noSwe = shown.filter(({ st }) => !((snotel.stations[st.triplet] || {}).WTEQ || []).length).map(({ st }) => st.name);
+    const charts = [
+      { title: "Snow depth (in)", code: "SNWD", unit: "in", minSpan: 10 },
+      { title: "Snow water equivalent, SWE (in)", code: "WTEQ", unit: "in", minSpan: 2, decimals: 1,
+        skip: noSwe.length === shown.length,                       // no shown station measures it
+        note: noSwe.length ? `No SWE readings from ${noSwe.join(" or ")} (no snow pillow there).` : "" },
+      { title: "Air temperature (°F)", code: "TOBS", unit: "°F", minSpan: 20, ref: 32, refLabel: "freezing" },
+    ];
+    for (const c of charts) {
+      if (c.skip) continue;
+      const wrap = el("div", "chart");
+      wrap.appendChild(el("div", "chart-title", c.title));
+      const plot = el("div", "plot");
+      wrap.appendChild(plot);
+      if (c.note) wrap.appendChild(el("div", "meta", c.note));
+      parts.push(wrap);
+      draws.push(() => drawLineChart(plot, seriesFor(c.code), { ...c, t0: snotel.start, t1: snotel.end }));
+    }
+    box.replaceChildren(...parts);
+    draws.forEach(draw => draw());                // draw now that the charts are on the page and know their width
   }
+  render();
+  chartDrawers.push(() => draws.forEach(draw => draw()));   // and again if the window changes size
 }
 
 // Download SNOTEL once and fill every zone's SNOTEL box.
@@ -3078,17 +3218,28 @@ async function loadObservations() {
     if (!r.ok) throw new Error(r.status === 404 ? "there's no copy of them yet" : "GitHub answered " + r.status);
     data = await r.json();
   } catch (e) {
-    // No copy: point to the centers' own observation pages instead
-    const links = el("div");
-    links.append("Read them on the centers' sites: ");
-    links.appendChild(extLink("CNFAIC observations →", "https://www.cnfaic.org/observations/"));
-    links.append(" · ");
-    links.appendChild(extLink("HPAC observations →", "https://hpavalanche.org/observations/"));
-    meta.replaceChildren(el("div", "warn", "Observations aren't available on this page right now (" + e.message + ")."), links);
-    document.getElementById("obs-map-panel").hidden = true;   // no empty map box
-    zonesBox.replaceChildren();
+    // No copy (avalanche.org only lets the centers' own websites read observations,
+    // so the GitHub job can't copy them; see the README). Instead, show CNFAIC's own
+    // observations page inside this one (an "iframe"). CNFAIC's site allows that.
+    // HPAC's site doesn't (it sends "X-Frame-Options: SAMEORIGIN", checked Nov 28,
+    // 2026), so Hatcher Pass gets a link instead.
+    document.getElementById("obs-map-panel").hidden = true;   // our own map needs the copy
+    const hp = el("div");
+    hp.append("Hatcher Pass: HPAC's website doesn't allow being shown inside other pages, so open it in a new tab: ");
+    hp.appendChild(extLink("HPAC observations →", "https://hpavalanche.org/observations/#/view/observations"));
+    meta.replaceChildren(
+      el("div", null, "Chugach zones (Front Range, Turnagain and Girdwood, Summit), straight from CNFAIC's website. " +
+        "Use its Zone menu to pick a zone, and tap an observation to read it."), hp);
+    const frame = el("iframe", "obs-frame");
+    frame.src = "https://www.cnfaic.org/observations/#/view/observations";
+    frame.title = "CNFAIC observations";
+    frame.loading = "lazy";                        // load only when scrolled near
+    const open = el("div", "meta");
+    open.appendChild(extLink("Open CNFAIC observations in a new tab →", "https://www.cnfaic.org/observations/#/view/observations"));
+    zonesBox.replaceChildren(frame, open);
     return;
   }
+  document.getElementById("obs-title").textContent = "Avalanche observations, past 7 days";
   obsState.data = data;
   document.getElementById("obs-map-panel").hidden = false;
 
@@ -3142,7 +3293,7 @@ function loadWeather() {
   // Download the AVG once; the regional summary and the zone tables both use it.
   const avgRequest = getNwsProduct("AVG");
   // These run side by side; each one handles its own errors.
-  loadAvg(avgRequest); loadAfd(); SAT_LOOPS.forEach(loadSatLoop); loadUpperAir();
+  loadAvg(avgRequest); loadAfd(); SAT_LOOPS.forEach(loadSatLoop); loadSurfaceMaps(); loadUpperAir();
   loadZoneWeather(avgRequest);
 }
 
