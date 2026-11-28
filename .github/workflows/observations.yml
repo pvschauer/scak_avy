@@ -1,0 +1,54 @@
+# Every 30 minutes, copies two things the dashboard can't read straight from the
+# web (the sites block other web pages; see the notes at the top of each script):
+#   1. the last 7 days of avalanche observations  -> data/observations.json
+#      (scripts/fetch-observations.mjs)
+#   2. a week of hourly readings from Peak 3 and Alyeska's Summit, Max's and Mid
+#      stations                                    -> data/stations.json
+#      (scripts/fetch-stations.mjs)
+# GitHub runs this for free on a public repository. It saves a new commit only
+# when something changed.
+#
+# To run it right away: GitHub > Actions > "Copy observations and station data" > Run workflow.
+# To stop it: GitHub > Actions > "Copy observations and station data" > "..." > Disable workflow.
+name: Copy observations and station data
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"     # every 30 minutes (UTC); GitHub sometimes starts these a few minutes late
+  workflow_dispatch:            # adds a "Run workflow" button in the Actions tab
+
+permissions:
+  contents: write               # lets the job save the files back to this repository
+
+concurrency: observations       # never run two copies at once
+
+jobs:
+  copy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      # "continue-on-error" = if one download fails, still do the other and save what worked.
+      # A failed step still shows a warning on the run, so you can see it in the Actions tab.
+      - name: Download observations
+        run: node scripts/fetch-observations.mjs
+        continue-on-error: true
+      - name: Download station readings
+        run: node scripts/fetch-stations.mjs
+        continue-on-error: true
+      - name: Save them if they changed
+        run: |
+          git add data/
+          if git diff --cached --quiet; then
+            echo "Nothing new."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update observations and station data"
+          # If someone pushed to the repository while this ran, put this commit on top of theirs first
+          git pull --rebase
+          git push

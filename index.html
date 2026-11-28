@@ -12,6 +12,8 @@
          separately): webcams, NWS mountain forecast, weather stations (a week of
          graphs and a wind rose, like the CNFAIC station pages), SNOTEL graphs
          (snow depth, SWE, air temperature)
+      4. Avalanche observations from the past 7 days: a map, then each zone's
+         observations, with a "Read" check box on each one
 
   How it is built (three parts, like sections of a CRBasic program):
     1. <style>  : how things LOOK (colors, spacing). Like a display/format setting.
@@ -31,10 +33,20 @@
     and mountain weather station readings
       https://api.weather.gov/stations/<id>/observations
     NOAA/NESDIS STAR satellite images and University of Washington upper-air maps.
-    Webcams: CNFAIC (https://www.cnfaic.org/weather/) and Alaska DOT&PF road weather
-    cameras (https://roadweather.alaska.gov).
+    Webcams: CNFAIC (https://www.cnfaic.org/weather/), Alaska DOT&PF road weather
+    cameras (https://roadweather.alaska.gov), Alyeska Resort (https://www.alyeskaresort.com/webcams/)
+    and Borealis Broadband's Arctic Valley camera, shown in Windy.com's free loop player
+    (https://api.windy.com/webcams/terms).
+    Stations not in the NWS feed (Peak 3 from CNFAIC, and Alyeska's Summit, Max's and
+      Mid from https://wxstns.net/wxstns/aknet/ALYESKA.html) are copied into
+      data/stations.json by the same free GitHub job as the observations below.
     SNOTEL: NRCS Air and Water Database (AWDB) web service
       https://wcc.sc.egov.usda.gov/awdbRestApi/services/v1/data
+    Observations: avalanche.org observations API (https://api.avalanche.org/obs/v1/public),
+      copied every 30 minutes into data/observations.json by a free GitHub job
+      (.github/workflows/observations.yml), because avalanche.org only lets the
+      centers' own websites read it from a browser. Map: Leaflet + USGS topo tiles
+      (https://basemap.nationalmap.gov).
 
   Always read the full forecast from the avalanche center before going out.
 -->
@@ -44,6 +56,11 @@
 <!-- "viewport" makes the page size itself properly on a phone screen -->
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>SCAK Avalanche Dashboard</title>
+<!-- Leaflet: a free map library (https://leafletjs.com), used for the observations map.
+     "integrity" is a fingerprint of the file: the browser refuses it if anyone changed it. -->
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"
+      integrity="sha512-h9FcoyWjHcOcmEVkxOfTLnmZFWIH0iZhZT1H2TbOq55xssQGEJHEaIm+PgoUaZbRvQTNTluNOEfb1ZRy6D3BOw=="
+      crossorigin="anonymous" referrerpolicy="no-referrer">
 
 <style>
   /* ---------- COLOR SETTINGS ----------
@@ -65,6 +82,8 @@
     --norating: #9aa3ad;    /* no rating issued */
     --series-1: #257de0;    /* chart line, 1st station (blue) */
     --series-2: #f47230;    /* chart line, 2nd station (orange) */
+    --series-3: #00b894;    /* chart line, 3rd station (aqua) */
+    --series-4: #f2a600;    /* chart line, 4th station (yellow). All four checked with a color-blindness script */
     /* Wind rose speed groups: one blue, light (slow) to dark (fast).
        Checked with a color-contrast script so each step stands apart. */
     --rose-1: #84b9f3; --rose-2: #338ced; --rose-3: #1b64be; --rose-4: #0e3d7e;
@@ -75,6 +94,7 @@
       --bg: #11161d; --card: #1a212b; --text: #e6ebf1;
       --muted: #9aa6b5; --line: #2c3642; --link: #7fb2ec;
       --series-1: #338ced; --series-2: #e76624;   /* tuned to show up on the dark cards */
+      --series-3: #00a888; --series-4: #d28e05;
       /* On a dark card, slow = dark blue that sits back, fast = bright */
       --rose-1: #1757ac; --rose-2: #257de0; --rose-3: #6aabf1; --rose-4: #cce3fd;
     }
@@ -214,6 +234,10 @@
   .cam { margin: 0; min-width: 0; }
   /* Same shape for every picture; "contain" shows the whole picture with black bars, no cropping */
   .cam img { aspect-ratio: 16 / 9; object-fit: contain; }
+  /* Windy's loop player is a small web page inside ours (an "iframe"). On a phone it
+     takes both columns so its buttons aren't too small. */
+  @media (max-width: 640px) { .cam.wide { grid-column: span 2; } }
+  .cam iframe { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; background: #000; }
   .cam figcaption { font-size: 0.82rem; margin-top: 4px; }
   .cam .controls { margin: 4px 0 0; }
   /* Full-size webcam viewer (a "dialog": a box that opens on top of the page) */
@@ -235,6 +259,8 @@
   .key { display: inline-block; width: 16px; border-top: 2px solid; vertical-align: middle; margin-right: 6px; }
   .key.s1 { border-color: var(--series-1); }
   .key.s2 { border-color: var(--series-2); }
+  .key.s3 { border-color: var(--series-3); }
+  .key.s4 { border-color: var(--series-4); }
   .chart { margin-top: 10px; }
   .chart-title { font-size: 0.85rem; font-weight: 600; }
   .plot { position: relative; }                    /* so the tooltip can be placed inside it */
@@ -246,10 +272,14 @@
   .plot .line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
   .plot .line.s1 { stroke: var(--series-1); }
   .plot .line.s2 { stroke: var(--series-2); }
+  .plot .line.s3 { stroke: var(--series-3); }
+  .plot .line.s4 { stroke: var(--series-4); }
   .plot .cross { stroke: var(--muted); stroke-width: 1; }
   .plot .dot { stroke: var(--card); stroke-width: 2; }   /* a ring of card color around each dot */
   .plot .dot.s1 { fill: var(--series-1); }
   .plot .dot.s2 { fill: var(--series-2); }
+  .plot .dot.s3 { fill: var(--series-3); }
+  .plot .dot.s4 { fill: var(--series-4); }
   .tip {
     position: absolute; top: 4px; pointer-events: none; white-space: nowrap; font-size: 0.8rem;
     background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px;
@@ -269,6 +299,11 @@
   .plot .pt { stroke: none; }                      /* wind direction dots */
   .plot .pt.s1 { fill: var(--series-1); }
   .plot .pt.s2 { fill: var(--series-2); }
+  .plot .pt.s3 { fill: var(--series-3); }
+  .plot .pt.s4 { fill: var(--series-4); }
+  .station-toggles { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 0.85rem; margin: 0 0 6px; }
+  .station-toggles label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+  .station-toggles input { width: 18px; height: 18px; margin: 0; }
   .rose-name { font-size: 0.85rem; font-weight: 600; margin: 10px 0 2px; }
   .plot .halo { paint-order: stroke; stroke: var(--card); stroke-width: 3px; }  /* label readable over the wedges */
   .rose .wedge { stroke: var(--card); stroke-width: 1.5; }   /* a thin gap between pieces */
@@ -286,6 +321,51 @@
     .panel { padding: 12px 10px; }
     table.avg th, table.avg td { padding: 3px 3px; }
     table.avg-sum { white-space: normal; font-size: 0.8rem; }  /* 6 columns: slightly smaller text so it fits a 375px phone */
+  }
+
+  /* ---------- AVALANCHE OBSERVATIONS ---------- */
+  .obs-map { height: 420px; border-radius: 6px; background: var(--line); }
+  .obs-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 0.85rem; margin-top: 8px; }
+  /* A round dot in the kind's color, with a white ring like the dots on the map */
+  .obs-dot { display: inline-block; flex: none; width: 10px; height: 10px; border-radius: 50%;
+             margin-right: 6px; vertical-align: -1px; box-shadow: 0 0 0 1.5px #fff, 0 0 0 2.5px rgba(0,0,0,0.25); }
+  .obs-hide { display: inline-flex; align-items: center; gap: 6px; margin-top: 8px; cursor: pointer; }
+  .obs-hide input { width: 18px; height: 18px; margin: 0; }
+  #obs-zones { display: grid; gap: 14px; }
+  .obs-card { border-top: 1px solid var(--line); padding: 10px 0; }
+  .obs-head { display: flex; gap: 12px; align-items: flex-start; }
+  /* The Read box: a big check box with the word under it, easy to hit with a thumb */
+  .obs-read { display: flex; flex-direction: column; align-items: center; flex: none; width: 32px;
+              font-size: 0.72rem; color: var(--muted); cursor: pointer; }
+  .obs-read input { width: 22px; height: 22px; margin: 0 0 1px; cursor: pointer; }
+  .obs-title { flex: 1; min-width: 0; }
+  .obs-title .meta { margin: 0; }
+  /* Everything under the top line starts past the check box, so it lines up with the title */
+  .obs-flags, .obs-body { margin-left: 44px; }
+  .obs-flags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .obs-flag { font-size: 0.8rem; border: 1.5px solid var(--line); border-radius: 999px; padding: 0 8px; }
+  .obs-flag.avy { border-color: #d63a3a; }
+  .obs-flag.crack { border-color: #f08a24; }
+  .obs-body { margin-top: 6px; }
+  .obs-text { white-space: pre-line; margin: 0 0 6px; max-width: 75ch; }   /* pre-line keeps the observer's line breaks */
+  .obs-text.clamp { display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
+  button.linkish { background: none; border: 0; padding: 0; color: var(--link); font-size: 0.85rem; margin: 0 0 6px; }
+  .obs-more { margin: 2px 0 8px; }
+  .obs-more h4 { font-size: 0.85rem; margin: 8px 0 2px; }
+  .obs-photos { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0 8px; }
+  .obs-photos img { display: block; width: 96px; height: 72px; object-fit: cover; border-radius: 4px; background: var(--line); }
+  /* A read card fades and folds up to its top line; tap the title to open it again */
+  .obs-card.is-read > * { opacity: 0.6; }
+  .obs-card.is-read .obs-title { cursor: pointer; }
+  .obs-card.is-read:not(.open) .obs-flags, .obs-card.is-read:not(.open) .obs-body { display: none; }
+  .obs-card.flash { outline: 2px solid var(--link); outline-offset: 3px; border-radius: 4px; }
+  /* The box that opens when you tap a dot on the map, in the page's colors (light or dark) */
+  .leaflet-popup-content-wrapper, .leaflet-popup-tip { background: var(--card); color: var(--text); }
+  .leaflet-container .obs-pop a { color: var(--link); }
+  .obs-pop b, .obs-pop a { display: block; }
+  .obs-pop a { margin-top: 4px; }
+  @media (max-width: 600px) {
+    .obs-map { height: 320px; }
   }
 
   footer { margin-top: 18px; color: var(--muted); font-size: 0.8rem; max-width: 70ch; }
@@ -369,6 +449,17 @@
     <div class="zone-wx-grid" id="zone-wx"></div>
   </section>
 
+  <!-- AVALANCHE OBSERVATIONS: a map, then one panel per zone. Filled in by the script. -->
+  <section class="wx" aria-label="Avalanche observations">
+    <h2 class="wx-title">Avalanche observations, past 7 days</h2>
+    <div class="meta" id="obs-meta">Loading observations…</div>
+    <div class="panel" id="obs-map-panel">
+      <div id="obs-map" class="obs-map" role="region" aria-label="Map of observations"></div>
+      <div id="obs-legend"></div>
+    </div>
+    <div id="obs-zones"></div>
+  </section>
+
   <!-- Full-size viewer for DOT road weather cameras: step through every view at a camera site, or play a loop -->
   <dialog id="viewer" aria-label="Webcam viewer">
     <div class="viewer-bar">
@@ -391,11 +482,17 @@
     <a href="https://www.cnfaic.org" target="_blank" rel="noopener">Chugach Avalanche Center (CNFAIC)</a> and
     <a href="https://hpavalanche.org" target="_blank" rel="noopener">Hatcher Pass Avalanche Center (HPAC)</a>
     through the avalanche.org public API. Weather comes from NWS Anchorage, NOAA/NESDIS
-    and the University of Washington. Webcams come from CNFAIC and Alaska DOT&amp;PF road weather. Snow data comes from
-    USDA NRCS SNOTEL. This page is a summary. Always read the full
+    and the University of Washington, and station readings from NWS, CNFAIC and Alyeska Resort. Webcams come from CNFAIC,
+    Alaska DOT&amp;PF road weather, Alyeska Resort and Borealis Broadband (through Windy.com). Snow data comes from
+    USDA NRCS SNOTEL. Observations are sent in by the public and
+    the avalanche centers' staff through avalanche.org; they have not all been checked. This page is a summary. Always read the full
     forecast before you go.
   </footer>
 
+<!-- The Leaflet map library (see the note at the top of the page) -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"
+        integrity="sha512-puJW3E/qXDqYp9IfhAI54BJEaWIfloJ7JWs7OeD5i6ruC9JZL1gERT1wjtwXFlh7CjE7ZJ+/vcRZRkIYIb6p4g=="
+        crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 <script>
 // =====================================================================
 // SETTINGS  (like the "Public"/"Const" declarations at the top of CRBasic)
@@ -424,8 +521,14 @@ const ZONES = [
 //   Other Front Range options in the AVG, if you want them later:
 //     "Chugach Front Range North" (Arctic Valley and S. Fork Eagle River), "Indian"
 //
-// stations = mountain weather stations, by their NWS station id (see "Weather stations" below).
-//   Elevations are as NWS lists them, in feet.
+// stations = mountain weather stations (see "Weather stations" below). Up to 4 per zone,
+//   each with its own chart color, in list order: blue, orange, aqua, yellow.
+//     id       = the NWS station id, for stations in the NWS feed
+//     copy     = instead of id: the station's name in data/stations.json, for stations that
+//                aren't in the NWS feed. A free GitHub job copies those (see the README).
+//     link     = (optional) the page the station name opens. Default: its NWS history page.
+//     optional = true: hidden until you tick its box above the table (remembered in this browser)
+//   Elevations are in feet, as NWS (or the station's own page) lists them.
 //
 // cams = the webcams shown in each zone's weather panel. Two kinds:
 //   type "cnfaic": a camera on the CNFAIC website.
@@ -438,6 +541,13 @@ const ZONES = [
 //     site    = DOT's road weather site number, as in https://roadweather.alaska.gov/sites/<site>/cameras
 //     view    = which camera view at that site (0, 1, 2, ...), as in .../cameras/<view>
 //     DOT keeps about 24 hours of pictures for each view, so these get a loop too.
+//   type "img": any other webcam that is just one picture at a fixed address (Alyeska's).
+//     url = the picture; page = the page it comes from. No history, so no loop.
+//   type "windy": a webcam that Windy.com saves pictures from. Windy's free loop
+//     player is shown (it has its own Play button and starts stopped).
+//     windyId = the number in the webcam's Windy address, windy.com/webcams/<windyId>
+//     page    = the camera owner's own page for it
+// camLinks = (optional) extra webcam links shown under a zone's webcams, as [text, address].
 //
 // snotel = the NRCS SNOTEL stations graphed for each zone (up to 2 per zone).
 //   triplet = NRCS's station code, "number:state:network". Elevations are in feet.
@@ -468,12 +578,21 @@ const WX_ZONES = [
   { label: "Front Range (Chugach State Park)",
     avgAreas: ["Chugach Front Range South"],
     stations: [
-      { id: "GAHA2", name: "Glen Alps",             elev: 2190 },
+      // Penguin Peak is an Alaska DOT station above Turnagain Arm (CNFAIC's "Penguin")
+      { id: "PGPA2", name: "Penguin Peak",          elev: 1280 },
+      { id: "GAHA2", name: "Glen Alps",             elev: 2190, optional: true },   // Paul: off unless switched on
+      // Peak 3 is CNFAIC's own station; the GitHub job copies it from CNFAIC
+      { copy: "peak3", name: "Peak 3",              elev: 3955,
+        link: "https://www.cnfaic.org/wx/wx_site.php?site=peak3" },
       { id: "ARCA2", name: "Arctic Valley",         elev: 3990 },
-    ],                // Peak 3 isn't in the NWS feed
+    ],
     cams: [
       { type: "cnfaic", id: "p3east",   page: "peak3",    minutes: [0],     name: "Peak 3, east" },
       { type: "cnfaic", id: "p3south",  page: "peak3",    minutes: [0],     name: "Peak 3, south" },
+      // Borealis Broadband's camera at the Arctic Valley ski area (T-bar and Chair 2).
+      // Windy lists it as "Anchorage > North-east".
+      { type: "windy", windyId: "1668451794", name: "Arctic Valley ski area",
+        page: "https://www.borealisbroadband.net/cams/arcticvalleycam/" },
     ],
     snotel: [
       { triplet: "1070:AK:SNTL", name: "Anchorage Hillside", elev: 1910 },
@@ -481,9 +600,32 @@ const WX_ZONES = [
     ] },
   { label: "Girdwood",
     avgAreas: ["Girdwood Area"],
-    stations: [],
-    stationsNote: "Alyeska's summit station isn't in the NWS feed, so there's none to show here yet.",
-    cams: [],
+    stations: [
+      // Alyeska Base sends only temperature and humidity to NWS (no wind)
+      { id: "AYBA2", name: "Alyeska Base",          elev: 250 },
+      // These three are Alyeska's own stations; the GitHub job copies them from their pages.
+      // Elevations: Mid and Max's from Alyeska's roundup page, Summit from CNFAIC's station list.
+      { copy: "alyeska_mid",    name: "Alyeska Mid",    elev: 1700,
+        link: "https://wxstns.net/wxstns/aknet/ALY_MID_HR.html" },
+      { copy: "alyeska_max",    name: "Top of Max's",   elev: 3300,
+        link: "https://wxstns.net/wxstns/aknet/MAX'S_MTN.html" },
+      { copy: "alyeska_summit", name: "Alyeska Summit", elev: 3664,
+        link: "https://wxstns.net/wxstns/aknet/ALYSUM.html" },
+    ],
+    cams: [   // Alyeska Resort's own webcams (https://www.alyeskaresort.com/webcams/)
+      { type: "img", url: "https://www.alyeskaresort.com/webcamsfolder/TopGBX.jpg",    name: "Top of Glacier Bowl Express" },
+      { type: "img", url: "https://www.alyeskaresort.com/webcamsfolder/Chair4_4.jpg",  name: "Max's Mountain" },
+      { type: "img", url: "https://www.alyeskaresort.com/webcamsfolder/TramUpper.jpg", name: "Upper Tram" },
+      { type: "img", url: "https://www.alyeskaresort.com/webcamsfolder/NorthFace.jpg", name: "The North Face" },
+      { type: "img", url: "https://www.alyeskaresort.com/webcamsfolder/Mombo.jpg",     name: "Denali view" },
+      { type: "img", url: "https://www.alyeskaresort.com/webcamsfolder/Base6.jpg",     name: "Base of Glacier Bowl Express" },
+      { type: "img", url: "https://www.alyeskaresort.com/webcamsfolder/Turnagain.jpg", name: "Turnagain Arm" },
+    ],
+    camLinks: [
+      ["Glacier Bowl 360° panorama", "https://alyeskaresort.roundshot.com/glacierbowl"],
+      ["Sundeck 360° panorama", "https://alyeskaresort.roundshot.com/tram-summit"],
+      ["All Alyeska webcams", "https://www.alyeskaresort.com/webcams/"],
+    ],
     snotel: [
       { triplet: "1103:AK:SNTL", name: "Mt. Alyeska",        elev: 1500 },
     ] },
@@ -510,7 +652,11 @@ const WX_ZONES = [
     stations: [
       { id: "SUMA2", name: "Summit Lake Ridgetop",  elev: 3800 },
     ],
-    cams: [],       // Seward Hwy MP 45.8 @ Summit Lake (DOT road weather site 11, 8 views) is undecided
+    cams: [         // Seward Hwy MP 45.8 @ Summit Lake (DOT road weather site 11, 8 views; Paul picked these 3)
+      { type: "dot",    site: 11,  view: 1, name: "Summit Lake: Lodge view" },
+      { type: "dot",    site: 11,  view: 6, name: "Summit Lake: South view" },
+      { type: "dot",    site: 11,  view: 7, name: "Summit Lake snow stake" },
+    ],
     snotel: [
       { triplet: "955:AK:SNTL",  name: "Summit Creek",       elev: 1340 },
     ] },
@@ -1679,6 +1825,31 @@ document.addEventListener("keydown", ev => {
 
 // One webcam: picture, name, time, and buttons/links under it.
 function buildCamFigure(cam) {
+  // Windy's loop player (free, no key needed). Windy's terms ask for the
+  // "Webcams provided by windy.com" line: https://api.windy.com/webcams/terms
+  if (cam.type === "windy") {
+    const fig = el("figure", "cam wide");
+    const frame = el("iframe");
+    frame.src = `https://webcams.windy.com/webcams/public/embed/player/${cam.windyId}/day`;
+    frame.title = cam.name + " webcam loop (Windy.com)";
+    frame.loading = "lazy";                        // load only when scrolled near
+    frame.allow = "fullscreen";                    // so its full-screen button works
+    fig.appendChild(frame);
+    const cap = el("figcaption");
+    cap.appendChild(el("b", null, cam.name));
+    cap.appendChild(el("div", "meta",
+      "Press \u25B6 on the picture to play the last 24 hours. Windy's free player may show an ad."));
+    const controls = el("div", "controls");
+    controls.appendChild(extLink("Camera page →", cam.page));
+    controls.append(" · Webcams provided by ");
+    controls.appendChild(extLink("windy.com", "https://www.windy.com/"));
+    controls.append(" — ");
+    controls.appendChild(extLink("add a webcam", "https://www.windy.com/webcams/add"));
+    cap.appendChild(controls);
+    fig.appendChild(cap);
+    return fig;
+  }
+
   const fig = el("figure", "cam");
   const link = extLink("", "#");                  // tap the picture to open it full size
   const img = el("img", "wx-img");
@@ -1695,6 +1866,18 @@ function buildCamFigure(cam) {
   fig.appendChild(cap);
 
   const setImage = url => { img.src = url; link.href = url; };
+
+  // A plain picture (Alyeska): show the newest one. "?t=" plus the time asks for a
+  // fresh copy instead of one the browser saved earlier.
+  if (cam.type === "img") {
+    img.loading = "lazy";                          // download only when scrolled near
+    setImage(`${cam.url}?t=${Date.now()}`);
+    when.textContent = "Newest picture (Alyeska doesn't give its time).";
+    img.onerror = () => { when.textContent = "Couldn't load this picture."; when.className = "warn"; };
+    controls.appendChild(extLink("Alyeska →", cam.page || "https://www.alyeskaresort.com/webcams/"));
+    return fig;
+  }
+
   const btn = el("button", null, "Play loop");
   btn.type = "button";
   controls.appendChild(btn);
@@ -1748,6 +1931,11 @@ function buildCamSection(zone) {
   const grid = el("div", "cam-grid");
   zone.cams.forEach(cam => grid.appendChild(buildCamFigure(cam)));
   sec.appendChild(grid);
+  if (zone.camLinks) {
+    const more = el("div", "meta");
+    zone.camLinks.forEach(([text, href], i) => { if (i) more.append(" · "); more.appendChild(extLink(text + " →", href)); });
+    sec.appendChild(more);
+  }
   return sec;
 }
 
@@ -1759,7 +1947,9 @@ function buildCamSection(zone) {
 // Readings come about once an hour and show up 1 to 2 hours late. NWS sends
 // metric units (°C, km/h), so we convert them. NWS quality control sometimes
 // blanks a reading it doesn't trust; those show as "—".
-// Not in the NWS feed (as of Nov 2026): Peak 3 and Alyeska Summit.
+// Not in the NWS feed (as of Nov 2026): Peak 3 (CNFAIC's own station) and
+// Alyeska's Summit, Max's and Mid stations. Websites can't read those directly,
+// so a free GitHub job copies them into data/stations.json (stations with "copy").
 //
 // Each zone shows: a table (latest reading + last 24 hours), then, for one
 // station at a time, a week of graphs and a wind rose, like the CNFAIC station
@@ -1782,8 +1972,29 @@ function obsValue(m, want) {
 
 const STATION_DAYS = 7;       // NWS keeps about a week of readings, so that's what we graph
 
+// Stations copied by the GitHub job. The file is downloaded once per page load
+// (or Refresh) and shared by every zone. "?t=" asks GitHub for a fresh copy.
+const STATIONS_URL = "https://raw.githubusercontent.com/pvschauer/scak_avy/main/data/stations.json";
+let stationCopy = null;                           // the download, once started (a Promise)
+function getCopiedStation(key) {
+  if (!stationCopy) stationCopy = fetch(`${STATIONS_URL}?t=${Date.now()}`).then(r => {
+    if (!r.ok) throw new Error(r.status === 404 ? "no copy yet" : "GitHub answered " + r.status);
+    return r.json();
+  });
+  return stationCopy.then(data => {
+    const st = data.stations[key];
+    if (!st) throw new Error("not in the copy");
+    const since = Date.now() - STATION_DAYS * DAY;
+    // Same shape as the NWS readings below: { t, temp, wind, gust, dir, rh }, newest first
+    return st.readings.map(r => ({ ...r, t: Date.parse(r.t) })).filter(r => r.t >= since).sort((a, b) => b.t - a.t);
+  });
+}
+
 // The last week of readings from one station, newest first.
-async function getStationObs(id) {
+// A station with "copy" comes from the GitHub copy; the rest come from NWS.
+async function getStationObs(st) {
+  if (st.copy) return getCopiedStation(st.copy);
+  const id = st.id;
   const since = new Date(Date.now() - STATION_DAYS * 24 * HOUR).toISOString();
   const r = await fetch(`https://api.weather.gov/stations/${id}/observations?start=${encodeURIComponent(since)}`);
   if (!r.ok) throw new Error("NWS answered " + r.status);
@@ -1812,7 +2023,7 @@ function buildStationRow(st, obs, keyCls) {
   const tr = el("tr");
   const th = el("th");
   if (keyCls) th.appendChild(el("span", "key " + keyCls));   // matches its line on the charts
-  th.appendChild(extLink(st.name, `https://www.weather.gov/wrh/timeseries?site=${st.id}`));
+  th.appendChild(extLink(st.name, st.link || `https://www.weather.gov/wrh/timeseries?site=${st.id}`));
   th.appendChild(el("span", "sub", `${commas(st.elev)} ft`));
   tr.appendChild(th);
   if (!obs || obs.length === 0) {
@@ -1854,6 +2065,18 @@ function buildStationRow(st, obs, keyCls) {
   return tr;
 }
 
+// Which optional stations are switched on, saved in this browser (like a
+// setting). A list of station names, e.g. ["Glen Alps"]. Off unless ticked.
+const SHOWN_KEY = "scak-stations-shown";
+function shownStations() {
+  try { return new Set(JSON.parse(localStorage.getItem(SHOWN_KEY)) || []); } catch (e) { return new Set(); }
+}
+function setStationShown(name, on) {
+  const set = shownStations();
+  if (on) set.add(name); else set.delete(name);
+  try { localStorage.setItem(SHOWN_KEY, JSON.stringify([...set])); } catch (e) { /* can't save here */ }
+}
+
 // Fill one zone's station box. Each station is fetched separately, side by
 // side, so one broken station doesn't stop the others.
 async function fillStations(zone, box) {
@@ -1861,28 +2084,50 @@ async function fillStations(zone, box) {
     box.replaceChildren(el("div", "meta", zone.stationsNote || "No weather stations picked for this zone yet."));
     return;
   }
-  // .then(ok, fail): turn each download into {st, obs}, or {st, obs: null} if it failed
-  const results = await Promise.all(zone.stations.map(st =>
-    getStationObs(st.id).then(obs => ({ st, obs }), () => ({ st, obs: null }))));
+  // .then(ok, fail): turn each download into {st, obs}, or {st, obs: null} if it failed.
+  // Each station keeps its color (s1, s2 ...) by its place in the FULL list, so
+  // switching a station off never changes the other stations' colors.
+  const results = await Promise.all(zone.stations.map((st, i) =>
+    getStationObs(st).then(obs => ({ st, obs, cls: "s" + (i + 1) }), () => ({ st, obs: null, cls: "s" + (i + 1) }))));
 
-  const table = el("table", "avg avg-sum");
-  const head = el("tr");
-  ["Station", "Temp, °F", "Wind, mph", "As of"].forEach(h => head.appendChild(el("th", null, h)));
-  table.appendChild(el("thead")).appendChild(head);
-  const body = el("tbody");
-  // The table only uses the last 24 hours. "obs &&" keeps a failed station as null.
-  const dayAgo = Date.now() - 24 * HOUR;
-  results.forEach(({ st, obs }, i) => body.appendChild(
-    buildStationRow(st, obs && obs.filter(o => o.t >= dayAgo), results.length > 1 ? "s" + (i + 1) : null)));
-  table.appendChild(body);
-  const wrap = el("div", "table-wrap");
-  wrap.appendChild(table);
-  const detail = buildStationDetail(results);
-  box.replaceChildren(wrap, el("div", "meta",
-    "Big number = latest reading; small line = last 24 hours. Tap a station name for its NWS history page."),
-    detail.box);
-  detail.draw();                                   // draw now that the charts know their width
-  chartDrawers.push(detail.draw);                  // and again if the window changes size
+  // A check box for each optional station (Glen Alps), above the table
+  const toggles = el("div", "station-toggles");
+  for (const r of results.filter(r => r.st.optional)) {
+    const label = el("label");
+    const box2 = el("input");
+    box2.type = "checkbox";
+    box2.checked = shownStations().has(r.st.name);
+    box2.onchange = () => { setStationShown(r.st.name, box2.checked); render(); };
+    label.append(box2, `Show ${r.st.name} (${commas(r.st.elev)} ft)`);
+    toggles.appendChild(label);
+  }
+
+  let detail = null;
+  // Build the table and charts from the stations that are switched on.
+  // Runs now, and again whenever a box is ticked.
+  function render() {
+    const shown = results.filter(r => !r.st.optional || shownStations().has(r.st.name));
+    const table = el("table", "avg avg-sum");
+    const head = el("tr");
+    ["Station", "Temp, °F", "Wind, mph", "As of"].forEach(h => head.appendChild(el("th", null, h)));
+    table.appendChild(el("thead")).appendChild(head);
+    const body = el("tbody");
+    // The table only uses the last 24 hours. "obs &&" keeps a failed station as null.
+    const dayAgo = Date.now() - 24 * HOUR;
+    shown.forEach(({ st, obs, cls }) => body.appendChild(
+      buildStationRow(st, obs && obs.filter(o => o.t >= dayAgo), shown.length > 1 ? cls : null)));
+    table.appendChild(body);
+    const wrap = el("div", "table-wrap");
+    wrap.appendChild(table);
+    detail = buildStationDetail(shown);
+    const parts = [wrap, el("div", "meta",
+      "Big number = latest reading; small line = last 24 hours. Tap a station name for its history page."), detail.box];
+    if (toggles.childElementCount) parts.unshift(toggles);
+    box.replaceChildren(...parts);
+    detail.draw();                                 // draw now that the charts know their width
+  }
+  render();
+  chartDrawers.push(() => detail.draw());          // and again if the window changes size
 }
 
 // ---------- A week of graphs and a wind rose for each zone's stations ----------
@@ -1906,11 +2151,9 @@ function akClock(ms) {
 // Returns the part to put on the page (box) and a draw() to call once it's there:
 // a chart needs to be on the page to know how wide it can be.
 function buildStationDetail(results) {
-  // Give each station its color by its place in the list (1st = s1 = blue, 2nd = s2 = orange),
-  // so the colors still match the table if one station fails to load.
-  // "{ ...r, cls }" copies r and adds one more piece, cls.
-  const all = results.map((r, i) => ({ ...r, cls: "s" + (i + 1) }));
-  const ok = all.filter(r => r.obs && r.obs.length);
+  // Each station already has its color (r.cls: s1 = blue, s2 = orange, s3 = aqua,
+  // s4 = yellow) from its place in the zone's list, so the colors match the table.
+  const ok = results.filter(r => r.obs && r.obs.length);
   const box = el("div");
   if (ok.length === 0) return { box, draw: () => {} };
   const view = { roseHours: 24 };                 // how far back the wind roses look
@@ -2486,6 +2729,7 @@ async function loadZoneWeather(avgRequest) {
   camTimers.forEach(t => clearInterval(t));        // stop any loops from before a Refresh
   camTimers.clear();
   rwisSites.clear();                               // get fresh DOT camera lists
+  stationCopy = null;                              // and a fresh copy of the GitHub station file
   chartDrawers.length = 0;                         // forget the charts from before a Refresh
   box.replaceChildren();
   const avgBoxes = [], snotelBoxes = [];
@@ -2541,6 +2785,353 @@ async function loadZoneWeather(avgRequest) {
   }
 }
 
+// =====================================================================
+// AVALANCHE OBSERVATIONS (last 7 days, by zone, with a map)
+// =====================================================================
+// avalanche.org only lets the avalanche centers' own websites read observations
+// from inside a browser. So a free GitHub job (.github/workflows/observations.yml
+// running scripts/fetch-observations.mjs) copies the last 7 days into
+// data/observations.json in this repository every 30 minutes, and the page reads
+// that copy. raw.githubusercontent.com lets any web page read files from a public
+// repository, so this works on GitHub Pages and from a copy opened on your computer.
+const OBS_URL = "https://raw.githubusercontent.com/pvschauer/scak_avy/main/data/observations.json";
+
+// The three kinds of observation, with the same colors as the CNFAIC map
+const OBS_KINDS = {
+  avy:   { color: "#d63a3a", text: "With avalanches" },
+  crack: { color: "#f08a24", text: "With cracking or collapsing" },
+  plain: { color: "#2f7de1", text: "Observation" },
+};
+function obsKind(o) {
+  const f = o.flags;
+  if (f.avalanchesObserved || f.avalanchesTriggered || f.avalanchesCaught || o.avalanches.length) return "avy";
+  if (f.cracking || f.collapsing) return "crack";
+  return "plain";
+}
+
+// "Read" check marks are saved in this browser only (localStorage), as a list of
+// observation ids. A phone and a computer each keep their own list. try/catch:
+// some private-browsing windows refuse to save; then marks last until you close the page.
+const READ_KEY = "scak-obs-read", HIDE_KEY = "scak-obs-hide-read";
+function loadSaved(key, fallback) {
+  try { const v = localStorage.getItem(key); return v === null ? fallback : JSON.parse(v); }
+  catch (e) { return fallback; }
+}
+function save(key, value) {
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch (e) { /* can't save here */ }
+}
+const obsState = {
+  data: null,
+  read: new Set(loadSaved(READ_KEY, [])),          // a Set is a list with no repeats
+  hideRead: loadSaved(HIDE_KEY, false),
+  map: null,
+  markers: new Map(),                             // observation id -> its dot on the map
+  cards: new Map(),                               // observation id -> its card
+};
+
+// Some observations (mostly forecasters') come with simple formatting like <p>.
+// Turn that into plain text with line breaks. DOMParser reads the text as a
+// separate page that never runs anything; we only take its words.
+function plainText(s) {
+  if (!s) return "";
+  if (!/[<&]/.test(s)) return s.trim();
+  const doc = new DOMParser().parseFromString(s, "text/html");
+  doc.querySelectorAll("br").forEach(b => b.replaceWith("\n"));
+  doc.querySelectorAll("p, div, li, h1, h2, h3, h4").forEach(p => p.append("\n\n"));
+  return doc.body.textContent.replace(/\n{3,}/g, "\n\n").trim();
+}
+
+// "2026-11-27" -> "Fri, Nov 27"
+function obsDay(ymd) {
+  const [y, m, d] = ymd.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-US",
+    { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" });
+}
+
+// Who sent it, e.g. "Andy Doughty, forecaster" or "Tim, public"
+function obsWho(o) {
+  const name = o.name || o.organization;
+  const type = o.observerType ? o.observerType.replace(/_/g, " ") : "";
+  return [name, type].filter(Boolean).join(", ");
+}
+
+// The warning signs, as short labels (the words carry the meaning, not just the color)
+function obsFlags(o) {
+  const f = o.flags, out = [];
+  if (f.avalanchesCaught) out.push("Someone caught");
+  if (f.avalanchesTriggered) out.push("Triggered an avalanche");
+  if (f.avalanchesObserved || o.avalanches.length) {
+    const n = o.avalanches.reduce((sum, a) => sum + (a.number || 1), 0);
+    out.push(n ? `Avalanches seen (${n} recorded)` : "Avalanches seen");
+  }
+  if (f.cracking) out.push("Cracking" + (f.crackingDescription ? ` (${f.crackingDescription})` : ""));
+  if (f.collapsing) out.push("Collapsing" + (f.collapsingDescription ? ` (${f.collapsingDescription})` : ""));
+  return out;
+}
+
+// One recorded avalanche as a short line: "Big Chief: D2, SE, 2,800 ft, natural"
+const TRIGGERS = { N: "natural", AS: "skier", AR: "snowboarder", AM: "snowmobile", AI: "snowshoer", U: "unknown trigger" };
+function avalancheLine(a) {
+  const bits = [];
+  if (a.size) bits.push("D" + a.size);
+  if (a.aspect) bits.push(a.aspect);
+  if (a.elevation) bits.push(commas(a.elevation) + " ft");
+  if (a.trigger) bits.push(TRIGGERS[a.trigger] || a.trigger);
+  return (a.location ? a.location + ": " : "") + (bits.join(", ") || "no details");
+}
+
+// The full observation on the avalanche center's own website
+function obsLink(o) {
+  const site = o.center === "HPAC" ? "https://hpavalanche.org" : "https://www.cnfaic.org";
+  return `${site}/observations/#/view/observations/${encodeURIComponent(o.id)}`;
+}
+
+// One observation card
+function buildObsCard(o) {
+  const kind = obsKind(o);
+  const card = el("article", "obs-card");
+  card.id = "obs-" + o.id;
+
+  // Top line: Read box, colored dot, place, date, who
+  const head = el("div", "obs-head");
+  const label = el("label", "obs-read");
+  const box = el("input");
+  box.type = "checkbox";
+  box.checked = obsState.read.has(o.id);
+  box.onchange = () => setRead(o.id, box.checked);
+  label.append(box, "Read");
+  const title = el("div", "obs-title");
+  const dot = el("span", "obs-dot");
+  dot.style.background = OBS_KINDS[kind].color;
+  dot.title = OBS_KINDS[kind].text;
+  const place = el("b", null, o.location || "Unnamed location");
+  title.append(dot, place,
+    el("div", "meta", [obsDay(o.date), obsWho(o), o.activity.map(a => a.replace(/_/g, "/")).join(", ")]
+      .filter(Boolean).join(" · ")));
+  // On a card you've read, tapping the title opens or closes it again
+  title.onclick = () => { if (card.classList.contains("is-read")) card.classList.toggle("open"); };
+  head.append(label, title);
+  card.appendChild(head);
+
+  const flags = obsFlags(o);
+  if (flags.length) {
+    const row = el("div", "obs-flags");
+    flags.forEach(t => row.appendChild(el("span", "obs-flag " + kind, t)));
+    card.appendChild(row);
+  }
+
+  // Everything below hides once the card is marked read
+  const body = el("div", "obs-body");
+  const summary = plainText(o.summary) || plainText(o.route);
+  if (summary) {
+    const p = el("p", "obs-text", summary);
+    body.appendChild(p);
+    if (summary.length > 450) {                    // long ones start cut short
+      p.classList.add("clamp");
+      const more = el("button", "linkish", "Show all");
+      more.type = "button";
+      more.onclick = () => {
+        p.classList.toggle("clamp");
+        more.textContent = p.classList.contains("clamp") ? "Show all" : "Show less";
+      };
+      body.appendChild(more);
+    }
+  }
+
+  // The rest goes under "More details" (a <details> box opens and closes on its own)
+  const extras = [
+    ["Route", o.summary ? plainText(o.route) : ""],
+    ["Signs of instability", plainText(o.instabilitySummary)],
+    ["Avalanches", [plainText(o.avalancheSummary), ...o.avalanches.map(avalancheLine)].filter(Boolean).join("\n")],
+    ["Weather", plainText(o.weatherSummary)],
+    ["Snowpack", plainText(o.snowpackSummary)],
+    ["Bottom line", plainText(o.bottomLine)],
+  ].filter(([, t]) => t);
+  if (extras.length) {
+    const det = el("details", "obs-more");
+    det.appendChild(el("summary", null, "More details"));
+    for (const [h, t] of extras) det.append(el("h4", null, h), el("p", "obs-text", t));
+    body.appendChild(det);
+  }
+
+  // Photos: up to 4 small ones; each opens large in a new tab
+  if (o.photos.length) {
+    const row = el("div", "obs-photos");
+    o.photos.slice(0, 4).forEach(ph => {
+      const a = extLink("", ph.large);
+      const img = el("img");
+      img.src = ph.thumb; img.loading = "lazy";      // "lazy" = download only when scrolled near
+      img.alt = ph.caption || "Observation photo";
+      a.appendChild(img);
+      row.appendChild(a);
+    });
+    if (o.photos.length > 4) row.appendChild(extLink(`+${o.photos.length - 4} more`, obsLink(o)));
+    body.appendChild(row);
+  }
+  body.appendChild(extLink(`Full observation on ${o.center === "HPAC" ? "HPAC" : "CNFAIC"} →`, obsLink(o)));
+  card.appendChild(body);
+  obsState.cards.set(o.id, card);
+  return card;
+}
+
+// Mark one observation read or unread, save it, and update the page and map
+function setRead(id, isRead) {
+  if (isRead) obsState.read.add(id); else obsState.read.delete(id);
+  save(READ_KEY, [...obsState.read]);
+  refreshObsView();
+}
+
+// Apply the read marks: dim and fold read cards (or hide them), update the counts
+// and the map dots. Called after any change.
+function refreshObsView() {
+  for (const [id, card] of obsState.cards) {
+    const isRead = obsState.read.has(id);
+    card.classList.toggle("is-read", isRead);
+    if (!isRead) card.classList.remove("open");
+    card.hidden = isRead && obsState.hideRead;
+    const box = card.querySelector(".obs-read input");
+    if (box) box.checked = isRead;
+  }
+  document.querySelectorAll("[data-obs-zone]").forEach(countEl => {
+    const list = obsState.data.observations.filter(o => o.zoneId === countEl.dataset.obsZone);
+    const unread = list.filter(o => !obsState.read.has(o.id)).length;
+    countEl.textContent = list.length === 0 ? "None in the past 7 days."
+      : `${unread} unread of ${list.length}` + (obsState.hideRead && unread < list.length ? " (read ones hidden)" : "");
+  });
+  for (const [id, m] of obsState.markers) m.setStyle(markerStyle(obsState.data.observations.find(o => o.id === id)));
+}
+
+// How a dot looks on the map: the kind's color, faded once read
+function markerStyle(o) {
+  const read = obsState.read.has(o.id);
+  return { radius: 7, color: "#ffffff", weight: 1.5, fillColor: OBS_KINDS[obsKind(o)].color,
+           fillOpacity: read ? 0.3 : 0.95, opacity: read ? 0.5 : 1 };
+}
+
+// The little box that opens when you tap a dot. Built from page elements (not
+// text with HTML in it), so nothing in an observation can run as code.
+function obsPopup(o) {
+  const box = el("div", "obs-pop");
+  box.append(el("b", null, o.location || "Unnamed location"),
+             el("div", null, `${obsDay(o.date)} · ${OBS_KINDS[obsKind(o)].text}`),
+             el("div", "meta", obsWho(o)));
+  const go = el("a", null, "Go to this observation ↓");
+  go.href = "#obs-" + o.id;
+  go.onclick = ev => {
+    ev.preventDefault();
+    const card = obsState.cards.get(o.id);
+    if (!card) return;
+    card.hidden = false;
+    card.classList.add("open");
+    card.scrollIntoView({ behavior: "smooth", block: "center" });
+    card.classList.add("flash");                   // a brief highlight
+    setTimeout(() => card.classList.remove("flash"), 1600);
+  };
+  box.appendChild(go);
+  return box;
+}
+
+// The map: USGS topo base map, zone outlines, a dot per observation.
+// Leaflet (https://leafletjs.com) is a free map library, loaded at the bottom of the page.
+function drawObsMap(data) {
+  const box = document.getElementById("obs-map");
+  if (!window.L) { box.replaceChildren(el("div", "meta", "The map library didn't load, so there's no map right now.")); return; }
+  if (obsState.map) { obsState.map.remove(); obsState.map = null; }   // after a Refresh
+  obsState.markers.clear();
+  // On a phone, one finger scrolls the page instead of dragging the map;
+  // pinch or the + / - buttons zoom it. The mouse wheel scrolls the page too.
+  const map = L.map(box, { scrollWheelZoom: false, dragging: !L.Browser.mobile })
+    .setView([61.0, -149.4], 8);                  // a starting view; Leaflet needs one before shapes go on. fitBounds below zooms to fit.
+  L.tileLayer("https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}", {
+    maxZoom: 16,
+    attribution: 'Base map: <a href="https://www.usgs.gov/programs/national-geospatial-program/national-map" target="_blank" rel="noopener">USGS The National Map</a>',
+  }).addTo(map);
+  const bounds = L.latLngBounds([]);
+  for (const z of data.zones) {
+    if (!z.outline) continue;
+    const layer = L.geoJSON(z.outline, { style: { color: "#1b2430", weight: 1.5, dashArray: "5 4", fill: false } })
+      .bindTooltip(z.label, { sticky: true })
+      .addTo(map);
+    bounds.extend(layer.getBounds());
+  }
+  // Oldest first, so the newest dots are drawn on top
+  for (const o of [...data.observations].reverse()) {
+    if (!o.point) continue;
+    const m = L.circleMarker([o.point.lat, o.point.lng], markerStyle(o)).addTo(map);
+    m.bindPopup(() => obsPopup(o));
+    obsState.markers.set(o.id, m);
+    bounds.extend(m.getLatLng());
+  }
+  map.fitBounds(bounds.isValid() ? bounds : [[59.9, -150.6], [62.0, -148.2]], { padding: [12, 12] });
+  obsState.map = map;
+}
+
+// Download the copy and build the section
+async function loadObservations() {
+  const meta = document.getElementById("obs-meta");
+  const zonesBox = document.getElementById("obs-zones");
+  obsState.cards.clear();
+  let data;
+  try {
+    // "?t=" asks GitHub for a fresh copy instead of one it saved a few minutes ago
+    const r = await fetch(`${OBS_URL}?t=${Date.now()}`);
+    if (!r.ok) throw new Error(r.status === 404 ? "the GitHub job hasn't made its first copy yet" : "GitHub answered " + r.status);
+    data = await r.json();
+  } catch (e) {
+    meta.replaceChildren(el("div", "error", "Couldn't load observations (" + e.message + ")."));
+    document.getElementById("obs-map-panel").hidden = true;   // no empty map box
+    zonesBox.replaceChildren();
+    return;
+  }
+  obsState.data = data;
+  document.getElementById("obs-map-panel").hidden = false;
+
+  // Forget read marks for observations that have dropped out of the last 7 days
+  const ids = new Set(data.observations.map(o => o.id));
+  obsState.read = new Set([...obsState.read].filter(id => ids.has(id)));
+  save(READ_KEY, [...obsState.read]);
+
+  // The line at the top: when the copy was made, and the "hide read" switch
+  const ageHours = (Date.now() - new Date(data.updated).getTime()) / HOUR;
+  const line = el("div", null,
+    `${data.observations.length} observations from CNFAIC and HPAC, ${obsDay(data.from)} to ${obsDay(data.to)}. ` +
+    `Copied from avalanche.org ${fmtTime(data.updated)}; checked for new ones every 30 minutes. `);
+  if (ageHours > 6) line.appendChild(el("span", "warn", "This copy is more than 6 hours old; the GitHub job may have stopped. "));
+  const hide = el("label", "obs-hide");
+  const hideBox = el("input");
+  hideBox.type = "checkbox";
+  hideBox.checked = obsState.hideRead;
+  hideBox.onchange = () => { obsState.hideRead = hideBox.checked; save(HIDE_KEY, obsState.hideRead); refreshObsView(); };
+  hide.append(hideBox, "Hide the ones I've marked read");
+  const legend = el("div", "obs-legend");
+  for (const k of ["plain", "crack", "avy"]) {
+    const item = el("span");
+    const dot = el("span", "obs-dot");
+    dot.style.background = OBS_KINDS[k].color;
+    item.append(dot, OBS_KINDS[k].text);
+    legend.appendChild(item);
+  }
+  meta.replaceChildren(line, el("div", "meta", "Check “Read” on an observation to fold it up and fade its dot on the map. " +
+    "Read marks are saved in this browser only, so your phone and computer keep separate lists."), hide);
+  document.getElementById("obs-legend").replaceChildren(legend);
+
+  // One panel per zone, newest observation first
+  zonesBox.replaceChildren();
+  for (const z of data.zones) {
+    const p = el("div", "panel");
+    p.appendChild(el("h3", null, z.label));
+    const count = el("div", "meta");
+    count.dataset.obsZone = z.zoneId;               // refreshObsView() fills this in
+    p.appendChild(count);
+    data.observations.filter(o => o.zoneId === z.zoneId).forEach(o => p.appendChild(buildObsCard(o)));
+    const site = z.center === "HPAC" ? "https://hpavalanche.org" : "https://www.cnfaic.org";
+    p.appendChild(extLink(`All ${z.center} observations →`, `${site}/observations/#/view/observations`));
+    zonesBox.appendChild(p);
+  }
+  drawObsMap(data);
+  refreshObsView();
+}
+
 function loadWeather() {
   // Download the AVG once; the regional summary and the zone tables both use it.
   const avgRequest = getNwsProduct("AVG");
@@ -2550,9 +3141,10 @@ function loadWeather() {
 }
 
 // Hook up the Refresh button, then run once now.
-document.getElementById("refresh").addEventListener("click", () => { loadAll(); loadWeather(); });
+document.getElementById("refresh").addEventListener("click", () => { loadAll(); loadWeather(); loadObservations(); });
 loadAll();
 loadWeather();
+loadObservations();
 </script>
 </body>
 </html>
