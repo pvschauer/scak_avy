@@ -5,6 +5,10 @@
 #   2. a week of hourly readings from Peak 3 and Alyeska's Summit, Max's and Mid
 #      stations                                    -> data/stations.json
 #      (scripts/fetch-stations.mjs)
+#   3. this season's and last season's avalanche forecast history (danger and
+#      problems for each day)                      -> data/history.json
+#      (scripts/fetch-history.mjs; the first run downloads about 550 forecasts,
+#      later runs only the new ones)
 # GitHub runs this for free on a public repository. It saves a new commit only
 # when something changed.
 #
@@ -25,7 +29,7 @@ concurrency: observations       # never run two copies at once
 jobs:
   copy:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15          # the history's first run takes a few minutes
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -43,6 +47,9 @@ jobs:
         continue-on-error: true
       - name: Download station readings
         run: node scripts/fetch-stations.mjs
+        continue-on-error: true
+      - name: Download avalanche forecast history
+        run: node scripts/fetch-history.mjs
         continue-on-error: true
       - name: Save them if they changed
         run: |
