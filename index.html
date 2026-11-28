@@ -6,9 +6,9 @@
     One self-contained web page. Double-click it and it opens in your browser.
     Every time it opens (or you press "Refresh"), it pulls the latest data and draws:
       1. Zone cards: avalanche danger, problems and bottom line for four zones
-      2. Regional weather: NWS discussions, infrared satellite loop, upper-air maps
-      3. Zone weather: NWS mountain forecast tables, webcams and SNOTEL graphs
-         for each zone (weather station readings come next)
+      2. Regional weather: NWS discussions, satellite loops (infrared and GeoColor), upper-air maps
+      3. Zone weather: NWS mountain forecast, weather stations, webcams and
+         SNOTEL graphs for each zone (Girdwood and Turnagain Pass separately)
 
   How it is built (three parts, like sections of a CRBasic program):
     1. <style>  : how things LOOK (colors, spacing). Like a display/format setting.
@@ -25,6 +25,8 @@
       (4 requests each time the page loads) and always credit the centers.
     NWS API, Anchorage office ("AFC"): the AFD and AVG text products
       https://api.weather.gov/products/types/AVG/locations/AFC
+    and mountain weather station readings
+      https://api.weather.gov/stations/<id>/observations
     NOAA/NESDIS STAR satellite images and University of Washington upper-air maps.
     Webcams: CNFAIC (https://www.cnfaic.org/weather/) and Alaska DOT&PF 511
     (https://511.alaska.gov/cctv).
@@ -164,7 +166,10 @@
 
   /* Images: fill the panel width but never get bigger than their real size */
   .wx-img { display: block; width: 100%; height: auto; border-radius: 6px; background: #000; }
-  .ir-wrap { max-width: 700px; }
+  /* Satellite loops: side by side when there's room for two 280px columns, else stacked */
+  .sat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; align-items: start; }
+  .sat-grid figure { margin: 0; min-width: 0; }
+  .sat-title { font-weight: 600; font-size: 0.9rem; }
   .ua-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
   .ua-grid figure { margin: 0; min-width: 0; }
   .ua-grid figcaption { font-size: 0.85rem; color: var(--muted); margin-top: 4px; }
@@ -222,8 +227,8 @@
   /* On a phone, tighten the tables and let the summary wrap so it fits without scrolling */
   @media (max-width: 600px) {
     .panel { padding: 12px 10px; }
-    table.avg th, table.avg td { padding: 3px 5px; }
-    table.avg-sum { white-space: normal; }
+    table.avg th, table.avg td { padding: 3px 3px; }
+    table.avg-sum { white-space: normal; font-size: 0.8rem; }  /* 6 columns: slightly smaller text so it fits a 375px phone */
   }
 
   footer { margin-top: 18px; color: var(--muted); font-size: 0.8rem; max-width: 70ch; }
@@ -250,15 +255,31 @@
     <!-- 2. NWS Area Forecast Discussion, cleaned up -->
     <div class="panel" id="afd-panel"><h3>NWS Forecast Discussion (Southcentral)</h3><div class="meta">Loading…</div></div>
 
-    <!-- 3. GOES-West infrared satellite loop -->
+    <!-- 3. GOES-West satellite loops, side by side on a wide screen -->
     <div class="panel">
-      <h3>Alaska infrared satellite (GOES-West, Band 13)</h3>
-      <div class="controls">
-        <button id="ir-play" type="button">Pause</button>
-        <span id="ir-time" class="meta">Loading frames…</span>
+      <h3>Satellite loops (GOES-West)</h3>
+      <div class="sat-grid">
+        <figure>
+          <figcaption class="sat-title">Alaska infrared (Band 13)</figcaption>
+          <div class="controls">
+            <button id="ir-play" type="button">Pause</button>
+            <span id="ir-time" class="meta">Loading frames…</span>
+          </div>
+          <img id="ir-img" class="wx-img" alt="GOES-West infrared satellite image of Alaska">
+          <figcaption class="meta">Brighter/colder colors = higher, colder cloud tops.
+            <a href="https://www.star.nesdis.noaa.gov/GOES/sector_band.php?sat=G18&amp;sector=ak&amp;band=13&amp;length=12" target="_blank" rel="noopener">NOAA/NESDIS STAR →</a></figcaption>
+        </figure>
+        <figure>
+          <figcaption class="sat-title">North Pacific GeoColor</figcaption>
+          <div class="controls">
+            <button id="gc-play" type="button">Pause</button>
+            <span id="gc-time" class="meta">Loading frames…</span>
+          </div>
+          <img id="gc-img" class="wx-img" alt="GOES-West GeoColor satellite image of the North Pacific">
+          <figcaption class="meta">Looks like a color photo in daylight; at night it switches to an infrared view.
+            <a href="https://www.star.nesdis.noaa.gov/GOES/sector_band.php?sat=G18&amp;sector=np&amp;band=GEOCOLOR&amp;length=24&amp;dim=1" target="_blank" rel="noopener">NOAA/NESDIS STAR →</a></figcaption>
+        </figure>
       </div>
-      <div class="ir-wrap"><img id="ir-img" class="wx-img" alt="GOES-West infrared satellite image of Alaska"></div>
-      <div class="meta">Source: <a href="https://www.star.nesdis.noaa.gov/GOES/sector_band.php?sat=G18&amp;sector=ak&amp;band=13&amp;length=12" target="_blank" rel="noopener">NOAA/NESDIS STAR</a>. Brighter/colder colors = higher, colder cloud tops.</div>
     </div>
 
     <!-- 4. Upper-air maps, top of the atmosphere down -->
@@ -280,7 +301,8 @@
     <div class="meta">
       NWS mountain forecasts come from the
       <a href="https://forecast.weather.gov/product.php?issuedby=AFC&amp;product=AVG&amp;site=afc" target="_blank" rel="noopener">Avalanche Weather Guidance</a>.
-      Water = melted-snow equivalent. Precip type: S snow, R rain, I sleet, Z freezing rain, T thunderstorms.
+      Elevations run low to high. Water = the new snow melted down. Precip type: S snow, R rain, I sleet, Z freezing rain, T thunderstorms.
+      Weather station readings come from NWS (hourly, about 1 to 2 hours behind).
       Webcams from <a href="https://www.cnfaic.org/weather/" target="_blank" rel="noopener">CNFAIC</a> and
       <a href="https://511.alaska.gov/cctv" target="_blank" rel="noopener">Alaska DOT&amp;PF 511</a>. Tap a picture to see it full size.
       SNOTEL readings come from <a href="https://www.nrcs.usda.gov/resources/data-and-reports/snow-and-water-interactive-map" target="_blank" rel="noopener">NRCS</a>
@@ -304,18 +326,31 @@
 // SETTINGS  (like the "Public"/"Const" declarations at the top of CRBasic)
 // =====================================================================
 
-// The four zones to show, in left-to-right order.
+// AVALANCHE ZONES: the four forecast zones, in left-to-right order.
 // center_id and zone_id are avalanche.org's codes. We found them by watching
 // what the CNFAIC and HPAC websites request, and from the map-layer endpoint:
 //   https://api.avalanche.org/v2/public/products/map-layer/CNFAIC
 //   https://api.avalanche.org/v2/public/products/map-layer/HPAC
 // "const" means this value never changes while the program runs.
+const ZONES = [
+  { label: "Hatcher Pass",                     center: "HPAC",   zoneId: 2152 },
+  { label: "Front Range (Chugach State Park)", center: "CNFAIC", zoneId: 2818 },
+  { label: "Turnagain Pass & Girdwood",        center: "CNFAIC", zoneId: 2815 },
+  { label: "Summit Lake",                      center: "CNFAIC", zoneId: 2816 },
+];
+
+// WEATHER ZONES: the panels in the "Zone weather" section. Same areas as the
+// avalanche zones, except Girdwood and Turnagain Pass get a panel each.
+// Lists inside each zone go from LOW to HIGH elevation.
 //
-// avgAreas = which areas of the NWS Avalanche Weather Guidance (AVG) belong to
-// each zone. Each name must match the start of a table title in the AVG, e.g.
-// "...Turnagain Pass Low Elevations (500 to 1500 ft)..." starts with "Turnagain Pass".
-// Other Front Range options in the AVG, if you want them later:
-//   "Chugach Front Range North" (Arctic Valley and S. Fork Eagle River), "Indian"
+// avgAreas = which area of the NWS Avalanche Weather Guidance (AVG) to show.
+//   The name must match the start of a table title in the AVG, e.g.
+//   "...Turnagain Pass Low Elevations (500 to 1500 ft)..." starts with "Turnagain Pass".
+//   Other Front Range options in the AVG, if you want them later:
+//     "Chugach Front Range North" (Arctic Valley and S. Fork Eagle River), "Indian"
+//
+// stations = mountain weather stations, by their NWS station id (see "Weather stations" below).
+//   Elevations are as NWS lists them, in feet.
 //
 // cams = the webcams shown in each zone's weather panel. Two kinds:
 //   type "cnfaic": a camera on the CNFAIC website.
@@ -333,9 +368,13 @@
 //   Find stations on the NRCS map: https://www.nrcs.usda.gov/resources/data-and-reports/snow-and-water-interactive-map
 //   Each station's own page: https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=<number>
 //   Indian Pass doesn't measure SWE, so it shows snow depth and temperature only.
-const ZONES = [
-  { label: "Hatcher Pass",              center: "HPAC",   zoneId: 2152,
+const WX_ZONES = [
+  { label: "Hatcher Pass",
     avgAreas: ["Hatcher Pass"],
+    stations: [
+      { id: "MMRA2", name: "Marmot Ridge",          elev: 4500 },
+      { id: "HTPA2", name: "Hatch Peak",            elev: 4580 },
+    ],
     cams: [
       { type: "cnfaic", id: "hatch",    page: "hatch",    minutes: [29],    name: "Hatch Peak" },
       { type: "cnfaic", id: "marmot",   page: "marmot",   minutes: [4],     name: "Marmot" },
@@ -343,21 +382,38 @@ const ZONES = [
       { type: "511",    id: 413,  name: "Hatcher Pass Rd MP 15, zoomed" },
     ],
     snotel: [
-      { triplet: "1091:AK:SNTL", name: "Independence Mine", elev: 3450 },
-      { triplet: "641:AK:SNTL",  name: "Frostbite Bottom",  elev: 2690 },
+      { triplet: "641:AK:SNTL",  name: "Frostbite Bottom",   elev: 2690 },
+      { triplet: "1091:AK:SNTL", name: "Independence Mine",  elev: 3450 },
     ] },
-  { label: "Front Range (Chugach State Park)", center: "CNFAIC", zoneId: 2818,
+  { label: "Front Range (Chugach State Park)",
     avgAreas: ["Chugach Front Range South"],
+    stations: [
+      { id: "GAHA2", name: "Glen Alps",             elev: 2190 },
+      { id: "ARCA2", name: "Arctic Valley",         elev: 3990 },
+    ],                // Peak 3 isn't in the NWS feed
     cams: [
       { type: "cnfaic", id: "p3east",   page: "peak3",    minutes: [0],     name: "Peak 3, east" },
       { type: "cnfaic", id: "p3south",  page: "peak3",    minutes: [0],     name: "Peak 3, south" },
     ],
     snotel: [
-      { triplet: "946:AK:SNTL",  name: "Indian Pass",       elev: 2400 },
       { triplet: "1070:AK:SNTL", name: "Anchorage Hillside", elev: 1910 },
+      { triplet: "946:AK:SNTL",  name: "Indian Pass",        elev: 2400 },
     ] },
-  { label: "Turnagain Pass & Girdwood", center: "CNFAIC", zoneId: 2815,
-    avgAreas: ["Turnagain Pass", "Girdwood Area"],
+  { label: "Girdwood",
+    avgAreas: ["Girdwood Area"],
+    stations: [],
+    stationsNote: "Alyeska's summit station isn't in the NWS feed, so there's none to show here yet.",
+    cams: [],
+    snotel: [
+      { triplet: "1103:AK:SNTL", name: "Mt. Alyeska",        elev: 1500 },
+    ] },
+  { label: "Turnagain Pass",
+    avgAreas: ["Turnagain Pass"],
+    stations: [
+      { id: "SERA2", name: "Seattle Ridge",         elev: 2400 },
+      { id: "ARRA2", name: "AKRR Mile 43 Peak",     elev: 3700 },
+      { id: "SNBA2", name: "Sunburst",              elev: 3800 },
+    ],
     cams: [
       { type: "cnfaic", id: "sunburst", page: "sunburst", minutes: [7],     name: "Sunburst" },
       { type: "cnfaic", id: "seattle1", page: "seattle",  minutes: [29, 0], name: "Seattle Ridge 1" },
@@ -367,14 +423,16 @@ const ZONES = [
       { type: "511",    id: 237,  name: "Turnagain Pass snow stake" },
     ],
     snotel: [
-      { triplet: "954:AK:SNTL",  name: "Turnagain Pass",    elev: 1860 },
-      { triplet: "1103:AK:SNTL", name: "Mt. Alyeska",       elev: 1500 },
+      { triplet: "954:AK:SNTL",  name: "Turnagain Pass",     elev: 1860 },
     ] },
-  { label: "Summit Lake",               center: "CNFAIC", zoneId: 2816,
+  { label: "Summit Lake",
     avgAreas: ["Summit Lake"],
+    stations: [
+      { id: "SUMA2", name: "Summit Lake Ridgetop",  elev: 3800 },
+    ],
     cams: [],       // Seward Hwy MP 45.8 @ Summit Lake (511 site #11) is undecided
     snotel: [
-      { triplet: "955:AK:SNTL",  name: "Summit Creek",      elev: 1340 },
+      { triplet: "955:AK:SNTL",  name: "Summit Creek",       elev: 1340 },
     ] },
 ];
 
@@ -878,33 +936,44 @@ function tryImage(url) {
 // Two-digit and three-digit zero padding: 7 -> "07", 7 -> "007"
 const pad = (n, w = 2) => String(n).padStart(w, "0");
 
-// --- GOES-West infrared loop ---
-// NOAA STAR posts a new Alaska image every 10 minutes, named by UTC time as
-// YYYY + day-of-year (3 digits) + HHMM, e.g. 20263320230 = 2026, day 332, 02:30 UTC.
-// The newest one is usually 10 to 30 minutes old, so we try the last 2.5 hours
-// and keep the newest 12 that exist (a 2-hour loop, like the STAR page).
-let irTimer = null;                               // the animation timer (so we can stop it)
-async function loadIrLoop() {
-  const imgEl = document.getElementById("ir-img");
-  const label = document.getElementById("ir-time");
-  const btn = document.getElementById("ir-play");
-  if (irTimer) { clearInterval(irTimer); irTimer = null; }
+// --- GOES-West satellite loops ---
+// Two satellite loops, both from GOES-West (GOES-18) via NOAA's STAR website.
+// STAR saves a picture every 10 minutes with the UTC time in its name:
+//   <year><day of year><hhmm>_GOES18-ABI-<sector>-<band>-<size>.jpg
+// e.g. 20263320320_GOES18-ABI-np-GEOCOLOR-900x540.jpg = 2026, day 332, 03:20 UTC.
+// The newest picture is usually 10 to 30 minutes old. There's no list of files
+// we're allowed to read, so we guess the names for the last few 10-minute slots
+// and keep the newest pictures that load.
+//   frames = how many pictures to loop (12 = 2 hours, 24 = 4 hours)
+const SAT_LOOPS = [
+  { img: "ir-img", label: "ir-time", btn: "ir-play", sector: "ak", band: "13", frames: 12,
+    size: () => (window.innerWidth >= 700 ? "1000x1000" : "500x500") },   // smaller files on phones
+  { img: "gc-img", label: "gc-time", btn: "gc-play", sector: "np", band: "GEOCOLOR", frames: 24,
+    size: () => "900x540" },                                             // smallest size STAR makes
+];
+const satTimers = {};                             // the animation timer of each loop, by image id
 
-  const size = window.innerWidth >= 700 ? "1000x1000" : "500x500";  // smaller files on phones
-  const base = "https://cdn.star.nesdis.noaa.gov/GOES18/ABI/SECTOR/ak/13/";
+async function loadSatLoop(cfg) {
+  const imgEl = document.getElementById(cfg.img);
+  const label = document.getElementById(cfg.label);
+  const btn = document.getElementById(cfg.btn);
+  clearInterval(satTimers[cfg.img]);              // stop the old loop after a Refresh
+
+  const size = cfg.size();
+  const base = `https://cdn.star.nesdis.noaa.gov/GOES18/ABI/SECTOR/${cfg.sector}/${cfg.band}/`;
   const now = Date.now();
   const tenMin = 10 * 60 * 1000;
   const candidates = [];
-  for (let k = 15; k >= 0; k--) {                 // oldest -> newest
+  for (let k = cfg.frames + 3; k >= 0; k--) {     // oldest -> newest, a few extra in case some are missing
     const t = new Date(Math.floor(now / tenMin) * tenMin - k * tenMin);
     const y = t.getUTCFullYear();
     const doy = Math.floor((Date.UTC(y, t.getUTCMonth(), t.getUTCDate()) - Date.UTC(y, 0, 1)) / 86400000) + 1;
-    const name = `${y}${pad(doy, 3)}${pad(t.getUTCHours())}${pad(t.getUTCMinutes())}_GOES18-ABI-ak-13-${size}.jpg`;
+    const name = `${y}${pad(doy, 3)}${pad(t.getUTCHours())}${pad(t.getUTCMinutes())}_GOES18-ABI-${cfg.sector}-${cfg.band}-${size}.jpg`;
     candidates.push({ url: base + name, time: t });
   }
-  // Load all candidates at once; keep the ones that exist.
+  // Load all candidates at once; keep the newest ones that exist.
   const results = await Promise.all(candidates.map(c => tryImage(c.url)));
-  const frames = candidates.filter((c, i) => results[i]).slice(-12);
+  const frames = candidates.filter((c, i) => results[i]).slice(-cfg.frames);
   if (frames.length === 0) { label.textContent = "No satellite frames found right now."; return; }
 
   // Animate: show each frame for 0.4 s, and hold the newest frame for 1.6 s.
@@ -920,12 +989,12 @@ async function loadIrLoop() {
     show();
   };
   i = frames.length - 1; show();                  // start on the newest frame
-  irTimer = setInterval(step, 400);
+  satTimers[cfg.img] = setInterval(step, 400);
   btn.textContent = "Pause";
   btn.onclick = () => {
     playing = !playing;
-    if (playing) { irTimer = setInterval(step, 400); btn.textContent = "Pause"; }
-    else { clearInterval(irTimer); irTimer = null; btn.textContent = "Play"; }
+    if (playing) { satTimers[cfg.img] = setInterval(step, 400); btn.textContent = "Pause"; }
+    else { clearInterval(satTimers[cfg.img]); btn.textContent = "Play"; }
   };
 }
 
@@ -1096,8 +1165,8 @@ const AVG_DETAIL_ROWS = [
   ["Gusts (mph)",       "Wind Gust (mph)"],
   ["Precip chance (%)", "Precip Prob (%)"],
   ["Precip type",       "Precip Type"],
-  ["Water, 6 hr (in)",  "6 Hour QPF"],
-  ["Snow, 6 hr (in)",   "6 Hour Snow"],
+  ["New snow, 6-hr total (in)", "6 Hour Snow"],
+  ["Water, 6-hr total (in)",    "6 Hour QPF"],
   ["Snow level (ft)",   "Snow Level (kft)", v => commas(Number(v) * 1000)],   // kft -> ft
 ];
 
@@ -1144,12 +1213,13 @@ function buildAvgSummaryRow(t, showArea) {
   name.appendChild(el("span", "sub", t.elev));
   tr.appendChild(name);
 
-  // New snow (water). Flag rain, sleet or freezing rain if any column has it.
+  // New snow, and the same precipitation as inches of water ("QPF").
+  // Flag rain, sleet or freezing rain if any 6-hour column has it.
   const snow = el("td");
   snow.appendChild(el("span", "snow", sum(nums(r["6 Hour Snow"])).toFixed(1)));
-  snow.append(` (${sum(nums(r["6 Hour QPF"])).toFixed(2)})`);
   if (/[RIZ]/.test((r["Precip Type"] || []).join(""))) snow.appendChild(el("span", "sub warn", "rain or mix at times"));
   tr.appendChild(snow);
+  tr.appendChild(el("td", null, sum(nums(r["6 Hour QPF"])).toFixed(2)));
 
   // Temperature range. \u00a0 is a "non-breaking space": it keeps "16 to 24" on one line.
   const temps = nums(r["Temperature"]);
@@ -1186,13 +1256,20 @@ function buildAvgSection(zone, tables, issuedIso) {
   const times = tables[0].times;
   const first = times[0], last = times[times.length - 1];
   sec.appendChild(el("div", "meta",
-    `Issued ${fmtTime(issuedIso)}. Totals cover ${colDay(first)} ${colHour(first)} to ${colDay(last)} ${colHour(last)}.`));
+    `Issued ${fmtTime(issuedIso)}. Totals add up the NWS 6-hour amounts from ${colDay(first)} ${colHour(first)} to ${colDay(last)} ${colHour(last)}.`));
 
-  // Summary table: one row per elevation band
+  // Summary table: one row per elevation band.
+  // New snow and water add up every 6-hour amount, so they are totals for the
+  // whole forecast (48 hours in the usual 9-column product).
+  const hours = Math.round((last - first) / HOUR);
   const table = el("table", "avg avg-sum");
   const thead = el("thead"), hr = el("tr");
-  for (const h of ["Elevation", "New snow (water), in", "Temp, °F", "Max wind, mph", "Snow level, ft"]) {
-    hr.appendChild(el("th", null, h));
+  const headers = [["Elevation"], ["New snow, in", `${hours}-hr total`], ["Water, in", `${hours}-hr total`],
+                   ["Temp, °F"], ["Max wind, mph"], ["Snow level, ft"]];
+  for (const [h, sub] of headers) {
+    const th = el("th", null, h);
+    if (sub) th.appendChild(el("span", "sub", sub));
+    hr.appendChild(th);
   }
   thead.appendChild(hr);
   table.appendChild(thead);
@@ -1212,6 +1289,8 @@ function buildAvgSection(zone, tables, issuedIso) {
     const w = el("div", "table-wrap");
     w.appendChild(buildAvgDetail(t));
     det.appendChild(w);
+    det.appendChild(el("div", "meta",
+      "New snow and water are totals for the 6 hours ending at each time (the 9p column covers 3p to 9p)."));
     sec.appendChild(det);
   }
   return sec;
@@ -1367,6 +1446,124 @@ function buildCamSection(zone) {
 }
 
 // =====================================================================
+// WEATHER STATIONS
+// The mountain weather stations that CNFAIC and HPAC use also report to the
+// NWS, which shares them through its API (the same API as the AVG):
+//   https://api.weather.gov/stations/<id>/observations
+// Readings come about once an hour and show up 1 to 2 hours late. NWS sends
+// metric units (°C, km/h), so we convert them. NWS quality control sometimes
+// blanks a reading it doesn't trust; those show as "—".
+// Not in the NWS feed (as of Nov 2026): Peak 3 and Alyeska Summit.
+// =====================================================================
+const COMPASS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+// Wind direction in degrees -> compass point. 0 = N, 45 = NE ... "% 8" wraps 360 back to N.
+const toCompass = deg => COMPASS[Math.round(deg / 45) % 8];
+
+// One NWS measurement, e.g. { unitCode: "wmoUnit:degC", value: -4.1 },
+// -> °F or mph, whichever metric unit NWS used. Returns null when it's missing.
+function obsValue(m, want) {
+  if (!m || m.value === null || m.value === undefined) return null;
+  const unit = m.unitCode || "";
+  if (want === "F" && unit.endsWith("degC")) return m.value * 9 / 5 + 32;
+  if (want === "mph" && unit.endsWith("km_h-1")) return m.value / 1.609344;
+  if (want === "mph" && unit.endsWith("m_s-1")) return m.value * 2.236936;
+  return m.value;
+}
+
+// The last 24 hours of readings from one station, newest first.
+async function getStationObs(id) {
+  const since = new Date(Date.now() - 24 * HOUR).toISOString();
+  const r = await fetch(`https://api.weather.gov/stations/${id}/observations?start=${encodeURIComponent(since)}`);
+  if (!r.ok) throw new Error("NWS answered " + r.status);
+  const json = await r.json();
+  return (json.features || []).map(f => {
+    const p = f.properties;
+    return {
+      t: new Date(p.timestamp).getTime(),
+      temp: obsValue(p.temperature, "F"),
+      wind: obsValue(p.windSpeed, "mph"),
+      gust: obsValue(p.windGust, "mph"),
+      dir: p.windDirection ? p.windDirection.value : null,
+    };
+  }).sort((a, b) => b.t - a.t);
+}
+
+// A time -> "Fri 5 PM" in Alaska time
+const obsTime = ms => new Date(ms).toLocaleString("en-US",
+  { timeZone: "America/Anchorage", weekday: "short", hour: "numeric" });
+
+// One table row: station | temperature | wind | time of the latest reading.
+// Big number = latest reading. Small line under it = the last 24 hours.
+function buildStationRow(st, obs) {
+  const tr = el("tr");
+  const th = el("th");
+  th.appendChild(extLink(st.name, `https://www.weather.gov/wrh/timeseries?site=${st.id}`));
+  th.appendChild(el("span", "sub", `${commas(st.elev)} ft`));
+  tr.appendChild(th);
+  if (!obs || obs.length === 0) {
+    const td = el("td", null, obs ? "No readings in the last 24 hours." : "Couldn't load.");
+    td.colSpan = 3;
+    tr.appendChild(td);
+    return tr;
+  }
+  // .find() returns the first item that passes the test. The list is newest
+  // first, so this is the newest reading that has a value for "key".
+  const newest = key => obs.find(o => o[key] !== null);
+  const all = key => obs.map(o => o[key]).filter(v => v !== null);
+  const r0 = v => Math.round(v);
+
+  // Temperature: latest, then the 24-hour low to high
+  const tNow = newest("temp"), temps = all("temp");
+  const tdT = el("td", null, tNow ? String(r0(tNow.temp)) : "—");
+  if (temps.length) tdT.appendChild(el("span", "sub", `${r0(Math.min(...temps))} to ${r0(Math.max(...temps))}`));
+  // Some stations (Seattle Ridge) send only wind to NWS. Say so instead of a bare dash.
+  else tdT.appendChild(el("span", "sub", "not reported"));
+  tr.appendChild(tdT);
+
+  // Wind: latest direction, speed and gust, then the 24-hour highest gust
+  const w = newest("wind");
+  let windText = "—";
+  if (w && w.wind < 1) windText = "Calm";
+  else if (w) windText = (w.dir !== null ? toCompass(w.dir) + " " : "") + r0(w.wind) +
+                         (w.gust !== null ? `, gust ${r0(w.gust)}` : "");
+  const tdW = el("td", null, windText);
+  const gusts = all("gust"), speeds = all("wind");
+  if (gusts.length) tdW.appendChild(el("span", "sub", `max gust ${r0(Math.max(...gusts))}`));
+  else if (speeds.length) tdW.appendChild(el("span", "sub", `max ${r0(Math.max(...speeds))}`));
+  tr.appendChild(tdW);
+
+  // Time of the latest reading; flag it if it's more than 3 hours old
+  const tdA = el("td", null, obsTime(obs[0].t));
+  if (Date.now() - obs[0].t > 3 * HOUR) tdA.appendChild(el("span", "sub warn", "old"));
+  tr.appendChild(tdA);
+  return tr;
+}
+
+// Fill one zone's station box. Each station is fetched separately, side by
+// side, so one broken station doesn't stop the others.
+async function fillStations(zone, box) {
+  if (!zone.stations || zone.stations.length === 0) {
+    box.replaceChildren(el("div", "meta", zone.stationsNote || "No weather stations picked for this zone yet."));
+    return;
+  }
+  // .then(ok, fail): turn each download into {st, obs}, or {st, obs: null} if it failed
+  const results = await Promise.all(zone.stations.map(st =>
+    getStationObs(st.id).then(obs => ({ st, obs }), () => ({ st, obs: null }))));
+
+  const table = el("table", "avg avg-sum");
+  const head = el("tr");
+  ["Station", "Temp, °F", "Wind, mph", "As of"].forEach(h => head.appendChild(el("th", null, h)));
+  table.appendChild(el("thead")).appendChild(head);
+  const body = el("tbody");
+  results.forEach(({ st, obs }) => body.appendChild(buildStationRow(st, obs)));
+  table.appendChild(body);
+  const wrap = el("div", "table-wrap");
+  wrap.appendChild(table);
+  box.replaceChildren(wrap, el("div", "meta",
+    "Big number = latest reading; small line = last 24 hours. Tap a station for its full history."));
+}
+
+// =====================================================================
 // SNOTEL GRAPHS
 // NRCS SNOTEL stations report every hour. We ask the NRCS "AWDB" web service
 // for the past week of three readings at every station, all in ONE request:
@@ -1415,7 +1612,7 @@ function signed(v, decimals) {
   return (r < 0 ? "−" : "+") + Math.abs(r).toFixed(decimals);
 }
 
-// Download the past week for every SNOTEL station listed in ZONES.
+// Download the past week for every SNOTEL station listed in WX_ZONES.
 // Returns { start, end, stations } where stations["1091:AK:SNTL"].SNWD is a list
 // of readings like { t: <time>, v: 32 }, oldest first.
 async function getSnotel() {
@@ -1423,7 +1620,7 @@ async function getSnotel() {
   const end = Math.floor((Date.now() - 9 * HOUR) / HOUR) * HOUR;
   const start = end - SNOTEL_DAYS * DAY;
   // .flatMap() makes one flat list of every zone's stations
-  const triplets = ZONES.flatMap(z => z.snotel.map(s => s.triplet)).join(",");
+  const triplets = WX_ZONES.flatMap(z => z.snotel.map(s => s.triplet)).join(",");
   const url = `${AWDB}?stationTriplets=${triplets}&elements=SNWD,WTEQ,TOBS&duration=HOURLY` +
               `&beginDate=${encodeURIComponent(awdbDate(start))}` +
               `&endDate=${encodeURIComponent(awdbDate(end + HOUR))}`;
@@ -1478,7 +1675,7 @@ const fmtVal = (v, unit) => Math.round(v) + (unit === "°F" ? "°F" : " in");
 // changes size.
 //   series: [ { name, cls: "s1" or "s2", pts: [ {t, v}, ... ] } ]
 //   opts:   { title, unit, t0, t1 (start and end time), ref (optional reference value) }
-// Note: everything put into the SVG text is either a number or a name from ZONES,
+// Note: everything put into the SVG text is either a number or a name from WX_ZONES,
 // never text from the internet, so it is safe to build it as text.
 function drawLineChart(box, series, opts) {
   const W = box.clientWidth || 300, H = 150;      // size in screen pixels
@@ -1668,16 +1865,15 @@ function buildSnotelSection(zone, snotel, box) {
 async function fillSnotel(boxes) {
   try {
     const snotel = await getSnotel();
-    ZONES.forEach((zone, i) => buildSnotelSection(zone, snotel, boxes[i]));
+    WX_ZONES.forEach((zone, i) => buildSnotelSection(zone, snotel, boxes[i]));
   } catch (e) {
     boxes.forEach(b => b.replaceChildren(el("div", "error", "Couldn't load SNOTEL data (" + e.message + ").")));
   }
 }
 
-// Build one panel per zone (same order as the avalanche cards). Each panel has a
-// spot for the NWS forecast (filled in when the AVG arrives), the webcams, and a
-// spot for the SNOTEL graphs (filled in when the NRCS data arrives).
-// Weather station readings will be added here later.
+// Build one panel per weather zone. Each panel has, top to bottom:
+//   NWS mountain forecast (filled in when the AVG arrives), weather stations,
+//   webcams, and SNOTEL graphs (filled in when the NRCS data arrives).
 async function loadZoneWeather(avgRequest) {
   const box = document.getElementById("zone-wx");
   camTimers.forEach(t => clearInterval(t));        // stop any loops from before a Refresh
@@ -1685,19 +1881,31 @@ async function loadZoneWeather(avgRequest) {
   snotelCharts.length = 0;                         // forget the charts from before a Refresh
   box.replaceChildren();
   const avgBoxes = [], snotelBoxes = [];
-  for (const zone of ZONES) {
+  for (const zone of WX_ZONES) {
     const p = el("div", "panel");
     p.appendChild(el("h3", null, zone.label));
+
     const avgBox = el("div");
     avgBox.appendChild(el("div", "meta", "Loading the NWS mountain forecast…"));
     p.appendChild(avgBox);
+
+    const wx = el("div", "zone-part");
+    wx.appendChild(el("p", "label", "Weather stations"));
+    const wxBox = el("div");
+    wxBox.appendChild(el("div", "meta", "Loading station readings…"));
+    wx.appendChild(wxBox);
+    p.appendChild(wx);
+    fillStations(zone, wxBox);                     // runs in the background
+
     p.appendChild(buildCamSection(zone));
+
     const sno = el("div", "zone-part");
     sno.appendChild(el("p", "label", `SNOTEL, past ${SNOTEL_DAYS} days`));
     const snotelBox = el("div");
     snotelBox.appendChild(el("div", "meta", "Loading SNOTEL data…"));
     sno.appendChild(snotelBox);
     p.appendChild(sno);
+
     box.appendChild(p);
     avgBoxes.push(avgBox); snotelBoxes.push(snotelBox);
   }
@@ -1705,14 +1913,15 @@ async function loadZoneWeather(avgRequest) {
   try {
     const prod = await avgRequest;
     const tables = splitAvgTables(prod.productText, prod.issuanceTime);
-    ZONES.forEach((zone, i) => {
+    WX_ZONES.forEach((zone, i) => {
       const mine = [];
       for (const area of zone.avgAreas) {
         // Tables whose title starts with this area's name, e.g. "Turnagain Pass ..."
         // {...t, ...} copies the table and adds the band name, elevation and area to it.
+        // The AVG lists bands low to high, which is the order we want.
         const found = tables.filter(t => t.title.startsWith(area + " "))
                             .map(t => ({ ...t, ...bandLabel(t.title, area), area }));
-        mine.push(...found.reverse());   // highest band first, like the danger ratings
+        mine.push(...found);
       }
       avgBoxes[i].replaceChildren(buildAvgSection(zone, mine, prod.issuanceTime));
     });
@@ -1726,7 +1935,7 @@ function loadWeather() {
   // Download the AVG once; the regional summary and the zone tables both use it.
   const avgRequest = getNwsProduct("AVG");
   // These run side by side; each one handles its own errors.
-  loadAvg(avgRequest); loadAfd(); loadIrLoop(); loadUpperAir();
+  loadAvg(avgRequest); loadAfd(); SAT_LOOPS.forEach(loadSatLoop); loadUpperAir();
   loadZoneWeather(avgRequest);
 }
 
