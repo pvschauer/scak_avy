@@ -187,6 +187,7 @@
   .ua-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
   .ua-grid figure { margin: 0; min-width: 0; }
   .ua-grid figcaption { font-size: 0.85rem; color: var(--muted); margin-top: 4px; }
+  .ua-grid .sat-title { color: var(--text); margin: 0; }   /* the level name above each loop */
   .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; font-size: 0.85rem; }
 
   /* ---------- ZONE WEATHER SECTION ---------- */
@@ -1054,11 +1055,20 @@ async function loadSatLoop(cfg) {
   const frames = candidates.filter((c, i) => results[i]).slice(-cfg.frames);
   if (frames.length === 0) { label.textContent = "No satellite frames found right now."; return; }
 
-  // Animate: show each frame for 0.4 s, and hold the newest frame for 1.6 s.
-  let i = 0, hold = 0, playing = true;
+  runLoop(cfg.img, imgEl, label, btn, frames, "Frame");
+}
+
+// Play a list of pictures ({ url, time }, oldest first) in an <img>, over and over:
+// each picture for 0.4 s, and the newest for 1.6 s. The button pauses and restarts.
+//   key  = a name for this loop in satTimers, so a Refresh can stop the old one
+//   word = what the label calls each picture, e.g. "Frame" -> "Frame 3 of 12: <time>"
+// Used by the satellite loops and the upper-air maps.
+function runLoop(key, imgEl, label, btn, frames, word) {
+  clearInterval(satTimers[key]);
+  let i = frames.length - 1, hold = 0, playing = true;   // start on the newest picture
   const show = () => {
     imgEl.src = frames[i].url;
-    label.textContent = `Frame ${i + 1} of ${frames.length}: ${fmtTime(frames[i].time.toISOString())}`;
+    label.textContent = `${word} ${i + 1} of ${frames.length}: ${fmtTime(frames[i].time.toISOString())}`;
   };
   const step = () => {
     if (i === frames.length - 1 && hold < 3) { hold++; return; }   // linger on newest
@@ -1066,56 +1076,79 @@ async function loadSatLoop(cfg) {
     i = (i + 1) % frames.length;
     show();
   };
-  i = frames.length - 1; show();                  // start on the newest frame
-  satTimers[cfg.img] = setInterval(step, 400);
+  show();
+  satTimers[key] = setInterval(step, 400);
   btn.textContent = "Pause";
   btn.onclick = () => {
     playing = !playing;
-    if (playing) { satTimers[cfg.img] = setInterval(step, 400); btn.textContent = "Pause"; }
-    else { clearInterval(satTimers[cfg.img]); btn.textContent = "Play"; }
+    if (playing) { satTimers[key] = setInterval(step, 400); btn.textContent = "Pause"; }
+    else { clearInterval(satTimers[key]); btn.textContent = "Play"; }
   };
 }
 
 // --- Upper-air maps (University of Washington) ---
 // UW makes a new map every 3 hours (00, 03, 06 ... 21 UTC), named
-// YYYYMMDDHH00_500mb.gif. It appears 2 to 3 hours after that time, so we try
-// the most recent few times, newest first, and show the first one that exists.
+// YYYYMMDDHH00_500mb.gif, and keeps the older ones. A map appears 2 to 3 hours
+// after its time. So for each level we try the last 30 hours of map times at once
+// and loop the newest 8 that exist (24 hours), like the satellite loops.
 const UA_LEVELS = [
   { mb: 300, note: "~30,000 ft: jet stream" },
   { mb: 500, note: "~18,000 ft: troughs and ridges that steer storms" },
   { mb: 850, note: "~5,000 ft: low-level temperature and moisture" },
 ];
-async function loadUpperAir() {
+const UA_FRAMES = 8;                              // 8 maps x 3 hours = 24 hours
+function loadUpperAir() {
   const grid = document.getElementById("ua-grid");
   grid.replaceChildren();
-  const threeH = 3 * 60 * 60 * 1000;
+  UA_LEVELS.forEach(l => clearInterval(satTimers["ua-" + l.mb]));   // stop the old loops after a Refresh
+  const threeH = 3 * HOUR;
   for (const lvl of UA_LEVELS) {
     const fig = el("figure");
+    fig.appendChild(el("figcaption", "sat-title", `${lvl.mb} mb`));
+    const controls = el("div", "controls");
+    const btn = el("button", null, "Pause");
+    btn.type = "button";
+    const label = el("span", "meta", "Loading maps…");
+    controls.append(btn, label);
+    fig.appendChild(controls);
     const img = el("img", "wx-img");
     img.alt = `${lvl.mb} mb upper-air map`;
-    const cap = el("figcaption", null, `${lvl.mb} mb (${lvl.note}): loading…`);
-    fig.appendChild(img); fig.appendChild(cap);
+    fig.appendChild(img);
+    const cap = el("figcaption", "meta", `${lvl.note}. `);
+    cap.appendChild(extLink("UW loop →", `https://a.atmos.washington.edu/~ovens/loops/wxloop.cgi?sat_${lvl.mb}+8`));
+    fig.appendChild(cap);
     grid.appendChild(fig);
 
-    let found = null;
-    for (let k = 0; k <= 4 && !found; k++) {      // newest first, up to 12 h back
+    // Map names for the last 30 hours, oldest first
+    const candidates = [];
+    for (let k = UA_FRAMES + 1; k >= 0; k--) {
       const t = new Date(Math.floor(Date.now() / threeH) * threeH - k * threeH);
       const name = `${t.getUTCFullYear()}${pad(t.getUTCMonth() + 1)}${pad(t.getUTCDate())}${pad(t.getUTCHours())}00_${lvl.mb}mb.gif`;
-      const url = await tryImage("https://a.atmos.washington.edu/images/sat_upr/" + name);
-      if (url) found = { url, t };
+      candidates.push({ url: "https://a.atmos.washington.edu/images/sat_upr/" + name, time: t });
     }
-    if (found) {
-      img.src = found.url;
-      cap.textContent = `${lvl.mb} mb (${lvl.note}). Valid ${fmtTime(found.t.toISOString())}`;
-      // Tap/click the map to open the full UW loop for that level
-      const link = el("a", null, " Open loop →");
-      link.href = `https://a.atmos.washington.edu/~ovens/loops/wxloop.cgi?sat_${lvl.mb}+8`;
-      link.target = "_blank"; link.rel = "noopener";
-      cap.appendChild(link);
-    } else {
-      img.remove();
-      cap.textContent = `${lvl.mb} mb: no recent map found.`;
-    }
+    // Load them all at once (this runs in the background for each level). The maps
+    // are big, so the whole loop can take 10 to 20 seconds to arrive. Meanwhile, show
+    // the newest map that has loaded so far, so there's something to look at.
+    let newestShown = -1, looping = false;       // "let" inside the for loop = a separate pair for each level
+    const loads = candidates.map((c, k) => tryImage(c.url).then(ok => {
+      if (ok && k > newestShown && !looping) {
+        newestShown = k;
+        img.src = c.url;
+        label.textContent = `Loading the loop… Showing ${fmtTime(c.time.toISOString())}`;
+      }
+      return ok;
+    }));
+    // When all have answered, loop the newest 8 that exist
+    Promise.all(loads).then(results => {
+      looping = true;                               // the loop takes over the picture now
+      const frames = candidates.filter((c, i) => results[i]).slice(-UA_FRAMES);
+      if (frames.length === 0) {
+        img.remove(); btn.remove();
+        label.textContent = "No recent map found.";
+        return;
+      }
+      runLoop("ua-" + lvl.mb, img, label, btn, frames, "Map");
+    });
   }
 }
 
