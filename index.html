@@ -3075,10 +3075,16 @@ async function loadObservations() {
   try {
     // "?t=" asks GitHub for a fresh copy instead of one it saved a few minutes ago
     const r = await fetch(`${OBS_URL}?t=${Date.now()}`);
-    if (!r.ok) throw new Error(r.status === 404 ? "the GitHub job hasn't made its first copy yet" : "GitHub answered " + r.status);
+    if (!r.ok) throw new Error(r.status === 404 ? "there's no copy of them yet" : "GitHub answered " + r.status);
     data = await r.json();
   } catch (e) {
-    meta.replaceChildren(el("div", "error", "Couldn't load observations (" + e.message + ")."));
+    // No copy: point to the centers' own observation pages instead
+    const links = el("div");
+    links.append("Read them on the centers' sites: ");
+    links.appendChild(extLink("CNFAIC observations →", "https://www.cnfaic.org/observations/"));
+    links.append(" · ");
+    links.appendChild(extLink("HPAC observations →", "https://hpavalanche.org/observations/"));
+    meta.replaceChildren(el("div", "warn", "Observations aren't available on this page right now (" + e.message + ")."), links);
     document.getElementById("obs-map-panel").hidden = true;   // no empty map box
     zonesBox.replaceChildren();
     return;

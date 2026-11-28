@@ -29,7 +29,8 @@ browser each time the page opens:
   [Windy.com](https://www.windy.com)'s free loop player (last 24 hours).
 - SNOTEL snow depth, SWE (snow water equivalent) and temperature charts from USDA NRCS (past 7 days, hourly)
 - Avalanche observations from the last 7 days for each zone, on a map and as cards you can
-  mark as read (remembered in your browser), from the copy described below
+  mark as read (remembered in your browser), from the copy described below (off for now;
+  until then the page links to CNFAIC's and HPAC's observation pages)
 
 ## The free GitHub job
 
@@ -40,7 +41,9 @@ can read them, so a free GitHub Actions job
 30 minutes, runs the two scripts in [scripts/](scripts/), and saves what they read in
 [data/](data/):
 
-- `data/observations.json`: the last 7 days of observations for the dashboard's zones
+- `data/observations.json`: the last 7 days of observations for the dashboard's zones.
+  **Off for now:** avalanche.org's observations API refuses requests that don't come from
+  the avalanche centers' own websites, so the page links to the centers' observation pages instead.
 - `data/stations.json`: a week of hourly readings from Peak 3 and Alyeska's Summit, Max's
   and Mid stations. Alyeska's pages only show 24 hours, so their week builds up over the
   first week the job runs.

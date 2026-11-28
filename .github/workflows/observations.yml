@@ -1,4 +1,4 @@
-# Every 30 minutes, copies two things the dashboard can't read straight from the
+# Every 30 minutes, copies things the dashboard can't read straight from the
 # web (the sites block other web pages; see the notes at the top of each script):
 #   1. the last 7 days of avalanche observations  -> data/observations.json
 #      (scripts/fetch-observations.mjs)
@@ -33,7 +33,12 @@ jobs:
           node-version: 20
       # "continue-on-error" = if one download fails, still do the other and save what worked.
       # A failed step still shows a warning on the run, so you can see it in the Actions tab.
+      # Observations are OFF for now: avalanche.org's observations API refuses requests
+      # that don't come from the avalanche centers' own websites (it answered "401" on
+      # Nov 28, 2026). To turn them back on, for example if avalanche.org gives
+      # permission, delete the "if: false" line.
       - name: Download observations
+        if: false
         run: node scripts/fetch-observations.mjs
         continue-on-error: true
       - name: Download station readings
