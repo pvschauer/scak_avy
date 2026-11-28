@@ -15,8 +15,9 @@ Everything is in `index.html`. It fetches live data in your browser each time it
 - NWS weather station observations: a current conditions table, then a week of temperature,
   humidity, wind speed, gust and wind direction graphs with all of a zone's stations on the same
   charts (like the SNOTEL charts), plus a wind rose per station (past 24 hours or 7 days)
-- GOES-West GeoColor and infrared satellite loops (NOAA/NESDIS STAR) and 24-hour loops of the
-  300, 500 and 850 mb upper-air maps (University of Washington)
+- GOES-West GeoColor and infrared satellite loops (NOAA/NESDIS STAR) and the 300, 500 and
+  850 mb upper-air maps (University of Washington). The upper-air maps start on the newest map;
+  press Play loop for the last 24 hours.
 - Webcams from CNFAIC and the [Alaska DOT&PF road weather site](https://roadweather.alaska.gov),
   each with a picture loop (CNFAIC: last 6 hours; DOT: last 12 hours, one picture per hour).
   Tap a DOT picture to step through every camera view at that site.
