@@ -33,7 +33,9 @@ browser each time the page opens:
 - Webcams from CNFAIC and the [Alaska DOT&PF road weather site](https://roadweather.alaska.gov),
   each with a picture loop (CNFAIC: last 6 hours; DOT: last 12 hours, one picture per hour).
   Tap a DOT picture to step through every camera view at that site. Alyeska Resort's
-  webcams and Borealis Broadband's Arctic Valley camera show the newest picture.
+  webcams and Borealis Broadband's Arctic Valley camera show the newest picture; they keep
+  no history, so the GitHub job below saves a picture from each about every 30 minutes and
+  their Play loop shows the last 24 hours of those.
 - SNOTEL snow depth, SWE (snow water equivalent) and temperature charts from USDA NRCS (past 7 days, hourly)
 - Avalanche observations: buttons that open CNFAIC's and HPAC's observation pages on the
   past week. The page also has its own map and per-zone cards with "Read" check boxes,
@@ -45,7 +47,7 @@ Some sources don't let other web pages read their data from a browser: avalanche
 observations, CNFAIC's Peak 3 station, and Alyeska's station pages. A program on a server
 can read them, so a free GitHub Actions job
 ([.github/workflows/observations.yml](.github/workflows/observations.yml)) runs every
-30 minutes, runs the two scripts in [scripts/](scripts/), and saves what they read in
+30 minutes, runs the scripts in [scripts/](scripts/), and saves what they read in
 [data/](data/):
 
 - `data/observations.json`: the last 7 days of observations for the dashboard's zones.
@@ -58,8 +60,15 @@ can read them, so a free GitHub Actions job
 - `data/stations.json`: a week of hourly readings from Peak 3 and Alyeska's Summit, Max's
   and Mid stations. Alyeska's pages only show 24 hours, so their week builds up over the
   first week the job runs.
+- Webcam pictures (not in `data/`): the newest picture from Alyeska's 7 webcams and the
+  Arctic Valley camera, shrunk to 1024 pixels wide, kept for 24 hours
+  ([scripts/fetch-webcams.mjs](scripts/fetch-webcams.mjs)). They go on a separate branch,
+  `webcam-cache`, that the job replaces with one new commit every run, so the repository
+  never holds more than about a day of pictures. Don't edit that branch; the next run
+  replaces it.
 
-The job only commits when something changed, as "github-actions[bot]", straight to `main`.
+Apart from the webcam pictures, the job only commits when something changed, as
+"github-actions[bot]", straight to `main`.
 Run `git pull` before you edit, so your copy has its latest files.
 
 - Run it now: Actions tab > "Copy observations and station data" > Run workflow

@@ -9,6 +9,9 @@
 #      problems for each day)                      -> data/history.json
 #      (scripts/fetch-history.mjs; the first run downloads about 550 forecasts,
 #      later runs only the new ones)
+#   4. the newest picture from Alyeska's and Arctic Valley's webcams, keeping the
+#      last 24 hours for the dashboard's "Play loop"  -> the "webcam-cache" branch
+#      (scripts/fetch-webcams.mjs; that branch is replaced every run, so it never grows)
 # GitHub runs this for free on a public repository. It saves a new commit only
 # when something changed.
 #
@@ -64,3 +67,25 @@ jobs:
           # If someone pushed to the repository while this ran, put this commit on top of theirs first
           git pull --rebase
           git push
+      # Webcam pictures go to their own branch, "webcam-cache", not to main. Each run
+      # replaces that branch with ONE new commit holding only the last 24 hours, so the
+      # repository doesn't grow by ~30 MB a day. Step by step:
+      #   1. get the pictures saved so far (the first time, start an empty folder)
+      #   2. install "sharp", the library that shrinks the pictures
+      #   3. save the newest pictures and drop ones older than 24 hours
+      #   4. make a brand-new commit with no history ("--orphan") and put it in
+      #      place of the old branch ("-f" = force, replace)
+      - name: Save webcam pictures for the loops
+        continue-on-error: true
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          REPO="https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git clone -q --depth 1 --branch webcam-cache "$REPO" cache || (mkdir -p cache && cd cache && git init -q && git remote add origin "$REPO")
+          npm install --no-save --no-package-lock --no-audit --no-fund sharp@0.33.5
+          node scripts/fetch-webcams.mjs cache
+          cd cache
+          git checkout -q --orphan fresh
+          git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "Webcam pictures from the last 24 hours"
+          git push -q -f origin fresh:webcam-cache

@@ -512,7 +512,8 @@
       <summary>About these webcams, forecasts and readings</summary>
       Webcams from <a href="https://www.cnfaic.org/weather/" target="_blank" rel="noopener">CNFAIC</a> and
       <a href="https://roadweather.alaska.gov" target="_blank" rel="noopener">Alaska DOT&amp;PF road weather</a>. Play loop shows the last
-      6 hours (CNFAIC) or 12 hours (DOT). Tap a DOT picture to see it full size and step through every view at that camera site.
+      6 hours (CNFAIC), 12 hours (DOT), or 24 hours (Alyeska and Arctic Valley, from pictures this site saves about every
+      30 minutes, so the loop is short until a day of pictures has built up). Tap a DOT picture to see it full size and step through every view at that camera site.
       NWS mountain forecasts come from the
       <a href="https://forecast.weather.gov/product.php?issuedby=AFC&amp;product=AVG&amp;site=afc" target="_blank" rel="noopener">Avalanche Weather Guidance</a>.
       Elevations run low to high. Water = the new snow melted down. Precip type: S snow, R rain, I sleet, Z freezing rain, T thunderstorms.
@@ -642,6 +643,9 @@ const ZONES = [
 //     url     = the picture
 //     page    = the page it comes from; source = that site's name, for its link
 //     when    = (optional) what to say about the picture's time
+//     cache   = (optional) the camera's name in the webcam picture copy. The free GitHub
+//               job saves its newest picture about every 30 minutes and keeps 24 hours
+//               (scripts/fetch-webcams.mjs), and "Play loop" plays those.
 // camLinks = (optional) extra webcam links shown under a zone's webcams, as [text, address].
 //
 // snotel = the NRCS SNOTEL stations graphed for each zone (up to 2 per zone).
@@ -689,7 +693,7 @@ const WX_ZONES = [
       { type: "img", url: "https://staticcams.borealisbroadband.net/ArcticValleyCam/MEGA",
         name: "Arctic Valley ski area", source: "Borealis Broadband",
         page: "https://www.borealisbroadband.net/cams/arcticvalleycam/",
-        when: "Newest picture. Its date and time are printed across the top." },
+        when: "Newest picture. Its date and time are printed across the top.", cache: "arctic_valley" },
     ],
     snotel: [
       { triplet: "1070:AK:SNTL", name: "Anchorage Hillside", elev: 1910 },
@@ -711,13 +715,13 @@ const WX_ZONES = [
     ],
     // Alyeska Resort's own webcams (https://www.alyeskaresort.com/webcams/).
     cams: [
-      { type: "img", url: "https://www.alyeskaresort.com/webcamsfolder/TopGBX.jpg",    name: "Top of Glacier Bowl Express" },
-      { type: "img", url: "https://www.alyeskaresort.com/webcamsfolder/Chair4_4.jpg",  name: "Max's Mountain" },
-      { type: "img", url: "https://www.alyeskaresort.com/webcamsfolder/TramUpper.jpg", name: "Upper Tram" },
-      { type: "img", url: "https://www.alyeskaresort.com/webcamsfolder/NorthFace.jpg", name: "The North Face" },
-      { type: "img", url: "https://www.alyeskaresort.com/webcamsfolder/Mombo.jpg",     name: "Denali view" },
-      { type: "img", url: "https://www.alyeskaresort.com/webcamsfolder/Base6.jpg",     name: "Base of Glacier Bowl Express" },
-      { type: "img", url: "https://www.alyeskaresort.com/webcamsfolder/Turnagain.jpg", name: "Turnagain Arm" },
+      { type: "img", url: "https://www.alyeskaresort.com/webcamsfolder/TopGBX.jpg",    name: "Top of Glacier Bowl Express", cache: "aly_topgbx" },
+      { type: "img", url: "https://www.alyeskaresort.com/webcamsfolder/Chair4_4.jpg",  name: "Max's Mountain", cache: "aly_max" },
+      { type: "img", url: "https://www.alyeskaresort.com/webcamsfolder/TramUpper.jpg", name: "Upper Tram", cache: "aly_tramupper" },
+      { type: "img", url: "https://www.alyeskaresort.com/webcamsfolder/NorthFace.jpg", name: "The North Face", cache: "aly_northface" },
+      { type: "img", url: "https://www.alyeskaresort.com/webcamsfolder/Mombo.jpg",     name: "Denali view", cache: "aly_denali" },
+      { type: "img", url: "https://www.alyeskaresort.com/webcamsfolder/Base6.jpg",     name: "Base of Glacier Bowl Express", cache: "aly_base" },
+      { type: "img", url: "https://www.alyeskaresort.com/webcamsfolder/Turnagain.jpg", name: "Turnagain Arm", cache: "aly_turnagain" },
     ],
     camLinks: [
       ["Glacier Bowl 360° panorama", "https://alyeskaresort.roundshot.com/glacierbowl"],
@@ -2146,6 +2150,24 @@ document.addEventListener("keydown", ev => {
   if (ev.key === "ArrowRight") showView(viewer.i + 1);
 });
 
+// The job's copy of the last 24 hours of pictures from the cameras that keep no
+// history of their own (Alyeska, Arctic Valley). It lives on a separate branch of
+// the repository, "webcam-cache", that the job replaces every run so it never grows.
+// index.json lists each camera's pictures, oldest first:
+//   { cams: { aly_base: [ { file: "cams/aly_base/20261128T1730Z.jpg", time: "2026-11-28T17:30:00Z" }, ... ] } }
+// Downloaded once, the first time any "Play loop" is pressed, and again after Refresh.
+const CAM_CACHE = "https://raw.githubusercontent.com/pvschauer/scak_avy/webcam-cache/";
+let camCache = null;
+function getCamCache() {
+  if (!camCache) {
+    camCache = fetch(`${CAM_CACHE}index.json?t=${Date.now()}`)
+      .then(r => (r.ok ? r.json() : { cams: {} }))
+      .then(j => (j && j.cams ? j : { cams: {} }))
+      .catch(() => ({ cams: {} }));               // no copy yet: the loop just says so
+  }
+  return camCache;
+}
+
 // One webcam: picture, name, time, and buttons/links under it.
 function buildCamFigure(cam) {
   const fig = el("figure", "cam");
@@ -2165,26 +2187,35 @@ function buildCamFigure(cam) {
 
   const setImage = url => { img.src = url; link.href = url; };
 
-  // A plain picture (Alyeska, Arctic Valley): show the newest one. "?t=" plus the
-  // time asks for a fresh copy instead of one the browser saved earlier.
-  if (cam.type === "img") {
-    img.loading = "lazy";                          // download only when scrolled near
-    setImage(`${cam.url}?t=${Date.now()}`);
-    when.textContent = cam.when || "Newest picture (Alyeska doesn't give its time).";
-    img.onerror = () => { when.textContent = "Couldn't load this picture."; when.className = "warn"; };
-    controls.appendChild(extLink((cam.source || "Alyeska") + " →", cam.page || "https://www.alyeskaresort.com/webcams/"));
-    return fig;
-  }
-
   const btn = el("button", null, "Play loop");
   btn.type = "button";
-  controls.appendChild(btn);
   // What the loop shows for each picture: the picture, its time, and "(3 of 12)"
   const showFrame = (f, k, n) => {
     setImage(f.url);
     when.textContent = `${fmtTime(f.time.toISOString())} (${k + 1} of ${n})`;
     when.className = "meta";
   };
+
+  // A plain picture (Alyeska, Arctic Valley): show the newest one. "?t=" plus the
+  // time asks for a fresh copy instead of one the browser saved earlier.
+  // Its loop comes from the job's copy of the last 24 hours (see getCamCache above).
+  if (cam.type === "img") {
+    img.loading = "lazy";                          // download only when scrolled near
+    setImage(`${cam.url}?t=${Date.now()}`);
+    when.textContent = cam.when || "Newest picture (Alyeska doesn't give its time).";
+    img.onerror = () => { when.textContent = "Couldn't load this picture."; when.className = "warn"; };
+    if (cam.cache) {
+      controls.appendChild(btn);
+      attachLoop(btn, async () => {
+        const copy = await getCamCache();
+        return (copy.cams[cam.cache] || []).map(f => ({ url: CAM_CACHE + f.file, time: new Date(f.time) }));
+      }, showFrame);
+    }
+    controls.appendChild(extLink((cam.source || "Alyeska") + " →", cam.page || "https://www.alyeskaresort.com/webcams/"));
+    return fig;
+  }
+
+  controls.appendChild(btn);
 
   if (cam.type === "dot") {
     const all = el("button", null, "All views");
@@ -3106,6 +3137,7 @@ async function loadZoneWeather(avgRequest) {
   camTimers.clear();
   rwisSites.clear();                               // get fresh DOT camera lists
   stationCopy = null;                              // and a fresh copy of the GitHub station file
+  camCache = null;                                 // and a fresh list of saved webcam pictures
   chartDrawers.length = 0;                         // forget the charts from before a Refresh
   box.replaceChildren();
   const avgBoxes = [], snotelBoxes = [];
