@@ -18,6 +18,9 @@
          observations from the past 7 days, with a "Read" check box on each one.)
       5. Avalanche forecast: one card per zone, side by side like the
          cards at the top, with the rest of each forecast (problems, discussion, weather)
+      6. Avalanche history: every day of the season as icons (danger triangle and
+         problems), one column per zone, like CNFAIC's archive page. Tap a day to open
+         that day's forecast. Copied into data/history.json by the free GitHub job.
 
   How it is built (three parts, like sections of a CRBasic program):
     1. <style>  : how things LOOK (colors, spacing). Like a display/format setting.
@@ -125,7 +128,7 @@
   a { color: var(--link); }
 
   /* The grid: as many 280px-wide columns as fit. 4 across on a laptop, 1 on a phone. */
-  #zones, #discussions {
+  #zones, #discussions, #history {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
     gap: 14px;
@@ -178,6 +181,22 @@
   .disc-photo { margin: 8px 0 0; }
   .disc-photo img { width: 100%; height: auto; display: block; border-radius: 6px; }
   .disc-photo figcaption { margin-top: 4px; }
+
+  /* Avalanche history: one scrolling list of days per zone */
+  .hist-list { max-height: 70vh; overflow-y: auto; }   /* a long season scrolls inside the card */
+  .hist-row {
+    display: flex; align-items: center; gap: 10px; padding: 6px 14px;
+    border-top: 1px solid var(--line); color: inherit; text-decoration: none;
+  }
+  .hist-row:hover, .hist-row:focus { background: var(--bg); }
+  .hist-date { width: 6.6em; flex: none; font-size: 0.85rem; white-space: nowrap; }
+  .hist-probs { display: flex; flex-wrap: wrap; gap: 4px; }
+  .hist-probs img { width: 34px; height: 34px; background: #fff; border-radius: 4px; display: block; }
+  /* The danger triangle: top band = upper elevations, middle, bottom = lower */
+  .pyr { width: 34px; height: 30px; flex: none; display: block; }
+  .pyr polygon { stroke: var(--card); stroke-width: 1; }
+  .pyr .b0 { fill: var(--norating); } .pyr .b1 { fill: var(--low); } .pyr .b2 { fill: var(--moderate); }
+  .pyr .b3 { fill: var(--considerable); } .pyr .b4 { fill: var(--high); } .pyr .b5 { fill: var(--extreme); }
 
   .bottom-line p { margin: 0 0 8px; }
   .bottom-line p:last-child { margin-bottom: 0; }
@@ -527,6 +546,15 @@
     <div class="meta">The rest of each zone's current forecast, after the bottom line: what the forecasters wrote
       about each avalanche problem, their discussion, and the weather.</div>
     <div id="discussions"></div>
+  </section>
+
+  <!-- AVALANCHE HISTORY: each day's danger and problems as icons, one column per zone,
+       modeled on https://www.cnfaic.org/forecast/turnagain/archives/. Filled in by loadHistory(). -->
+  <section class="wx" aria-label="Avalanche history" data-fold="history">
+    <h2 class="wx-title">Avalanche history</h2>
+    <div class="meta" id="hist-meta">Loading the forecast history…</div>
+    <div class="seg" id="hist-seasons" role="group" aria-label="Pick a season"></div>
+    <div id="history"></div>
   </section>
 
   <!-- Full-size viewer for DOT road weather cameras: step through every view at a camera site, or play a loop -->
@@ -3556,13 +3584,137 @@ function loadWeather() {
   loadZoneWeather(avgRequest);
 }
 
+// =====================================================================
+// AVALANCHE HISTORY  (bottom of the page)
+// Every day of a season, one column per zone: the date, a danger triangle and
+// the avalanche problem icons, like CNFAIC's archive page
+// (https://www.cnfaic.org/forecast/turnagain/archives/). Tap a day to open that
+// day's forecast on CNFAIC's or HPAC's website.
+// A full season is about 500 forecasts, too many to download every time the page
+// opens, so the free GitHub job copies them into data/history.json (see
+// scripts/fetch-history.mjs). Each product in that file looks like:
+//   { id, center, type: "forecast" or "summary", date: "2026-11-20" (Alaska date),
+//     danger: [upper, middle, lower] (0 = no rating),
+//     problems: [ { name, icon } ] (primary first),
+//     zones: { "2815": "<link to it on the center's website>", ... } }
+// =====================================================================
+const HISTORY_URL = "https://raw.githubusercontent.com/pvschauer/scak_avy/main/data/history.json";
+
+// Seasons run September 1 to August 31 (as on CNFAIC's archive page).
+// "2026-11-20" -> 2026 (the 2026-27 season); "2026-03-02" -> 2025 (2025-26).
+const seasonOf = date => (+date.slice(5, 7) >= 9 ? +date.slice(0, 4) : +date.slice(0, 4) - 1);
+const seasonName = y => `${y}-${String(y + 1).slice(2)}`;          // 2026 -> "2026-27"
+
+// The danger triangle as a small drawing (SVG): three bands, top = upper elevations.
+// The points are fixed numbers, and the colors come from the style section (.b0 to .b5).
+function dangerTriangle(danger) {
+  const [u, m, l] = danger.map(cleanLevel);
+  return `<svg class="pyr" viewBox="0 0 34 30" aria-hidden="true">` +
+    `<polygon class="b${u}" points="17,0 11.33,10 22.67,10"/>` +
+    `<polygon class="b${m}" points="11.33,10 5.67,20 28.33,20 22.67,10"/>` +
+    `<polygon class="b${l}" points="5.67,20 0,30 34,30 28.33,20"/></svg>`;
+}
+
+// "2026-11-20" -> "Fri Nov 20". (Noon UTC keeps it on the same date everywhere.)
+const histDay = date => new Date(date + "T12:00:00Z").toLocaleDateString("en-US",
+  { timeZone: "UTC", weekday: "short", month: "short", day: "numeric" });
+
+async function loadHistory() {
+  const meta = document.getElementById("hist-meta");
+  const box = document.getElementById("history");
+  const seg = document.getElementById("hist-seasons");
+  let data;
+  try {
+    const r = await fetch(`${HISTORY_URL}?t=${Date.now()}`);   // "?t=" asks for a fresh copy
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    data = await r.json();
+  } catch (err) {
+    meta.textContent = `Couldn't load the forecast history (${err.message}). Try Refresh.`;
+    return;
+  }
+  const products = Array.isArray(data.products) ? data.products : [];
+
+  // Which seasons we have: always this one, plus any in the copy. Newest first.
+  const akToday = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Anchorage" }).format(new Date());
+  const seasons = [...new Set([seasonOf(akToday), ...products.map(p => seasonOf(p.date))])].sort((a, b) => b - a);
+
+  meta.textContent = `Copied from avalanche.org ${fmtTime(data.updated)}. Each row is one day: the danger ` +
+    `(triangle: top = upper elevations, bottom = lower) and the avalanche problems. ` +
+    `Point at a day for the details, tap it to open that day's forecast.`;
+
+  function render(season) {
+    seg.querySelectorAll("button").forEach(b => b.setAttribute("aria-pressed", b.dataset.season == season));
+    box.replaceChildren();
+    for (const zone of ZONES) {
+      const card = el("article", "card");
+      const head = el("div", "card-head");
+      head.appendChild(el("h2", "zone-name", zone.label));
+      // One row per day: products come newest first, so the first one seen for a date
+      // is that day's latest (an update replaces the morning's forecast).
+      const seen = new Set();
+      const days = products.filter(p => p.zones && p.zones[zone.zoneId] !== undefined &&
+                                        seasonOf(p.date) === season && !seen.has(p.date) && seen.add(p.date));
+      const rated = days.filter(p => p.danger.some(Boolean)).length;
+      head.appendChild(el("div", "center", `${days.length} days, ${rated} with a danger rating`));
+      card.appendChild(head);
+
+      const list = el("div", "hist-list");
+      if (days.length === 0) list.appendChild(el("div", "section meta", "No forecasts yet this season."));
+      for (const p of days) {
+        const url = p.zones[zone.zoneId];
+        const row = el("a", "hist-row");
+        if (typeof url === "string" && url.startsWith("https://")) {    // secure links only
+          row.href = url; row.target = "_blank"; row.rel = "noopener";
+        }
+        // What shows when you point at the row
+        const levels = p.danger.map(cleanLevel);
+        const dangerText = levels.some(Boolean)
+          ? ["Upper", "Middle", "Lower"].map((n, i) => `${n}: ${DANGER_NAMES[levels[i]]}`).join(", ")
+          : "No danger rating" + (p.type === "summary" ? " (a general summary)" : "");
+        const probNames = p.problems.map(q => q.name).filter(Boolean);
+        row.title = `${histDay(p.date)}. ${dangerText}.` + (probNames.length ? ` Problems: ${probNames.join(", ")}.` : "");
+
+        row.appendChild(el("span", "hist-date", histDay(p.date)));
+        const tri = el("span");
+        tri.innerHTML = dangerTriangle(p.danger);  // safe: only numbers 0-5 go into it
+        row.appendChild(tri.firstChild);
+        const probs = el("span", "hist-probs");
+        for (const q of p.problems) {
+          const src = problemIconUrl(q);           // same icons as the cards at the top
+          if (!src) continue;
+          const img = el("img");
+          img.src = src; img.alt = q.name || "Avalanche problem"; img.loading = "lazy";
+          img.onerror = () => img.remove();
+          probs.appendChild(img);
+        }
+        row.appendChild(probs);
+        list.appendChild(row);
+      }
+      card.appendChild(list);
+      box.appendChild(card);
+    }
+  }
+
+  // Season buttons, e.g. "2026-27" and "2025-26"
+  seg.replaceChildren();
+  for (const y of seasons) {
+    const b = el("button", null, seasonName(y));
+    b.type = "button";
+    b.dataset.season = y;
+    b.onclick = () => render(y);
+    seg.appendChild(b);
+  }
+  render(seasons[0]);
+}
+
 // Set up the fold-up cards written in the HTML above (data-fold), then hook up
 // the Refresh button, then run once now.
 document.querySelectorAll("[data-fold]").forEach(card => setupFold(card, card.dataset.fold, card.hasAttribute("data-open")));
-document.getElementById("refresh").addEventListener("click", () => { loadAll(); loadWeather(); loadObservations(); });
+document.getElementById("refresh").addEventListener("click", () => { loadAll(); loadWeather(); loadObservations(); loadHistory(); });
 loadAll();
 loadWeather();
 loadObservations();
+loadHistory();
 </script>
 </body>
 </html>

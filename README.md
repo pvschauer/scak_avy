@@ -13,6 +13,10 @@ browser each time the page opens:
   [Hatcher Pass Avalanche Center (HPAC)](https://hpavalanche.org), through the avalanche.org public API.
   At the bottom of the page, one card per zone has the rest of each forecast: the forecasters'
   discussion of each avalanche problem (with any photo), their general discussion, and weather.
+- Avalanche history (bottom of the page, modeled on
+  [CNFAIC's archive page](https://www.cnfaic.org/forecast/turnagain/archives/)): every day of this
+  season or last season, one column per zone, with a danger triangle (top = upper elevations) and
+  the avalanche problem icons. Tap a day to open that day's forecast. It comes from the copy below.
 - NWS Anchorage Area Forecast Discussion and Avalanche Weather Guidance (mountain forecast
   by elevation band, with 48-hour new snow and water totals)
 - Weather station readings: a current conditions table, then a week of temperature,
@@ -51,6 +55,10 @@ can read them, so a free GitHub Actions job
 - `data/observations.json`: the last 7 days of observations for the dashboard's zones.
   **Off for now:** avalanche.org's observations API refuses requests that don't come from
   the avalanche centers' own websites, so the page links to the centers' observation pages instead.
+- `data/history.json`: this season's and last season's avalanche forecasts for the four zones
+  (date, danger by elevation, problems, link), from avalanche.org's public API
+  ([scripts/fetch-history.mjs](scripts/fetch-history.mjs)). The first run downloaded every
+  forecast once; later runs only download new or changed ones.
 - `data/stations.json`: a week of hourly readings from Peak 3 and Alyeska's Summit, Max's
   and Mid stations. Alyeska's pages only show 24 hours, so their week builds up over the
   first week the job runs.
