@@ -254,8 +254,8 @@
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
   }
   .tip .meta { margin: 0; }
-  /* Weather station graphs: buttons to pick a station, then charts with the wind rose
-     beside them on a wide screen (below them on a phone) */
+  /* Weather station graphs: all of a zone's stations on the same charts, with the
+     wind roses beside them on a wide screen (below them on a phone) */
   .seg { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 4px; }
   .seg button[aria-pressed="true"] { background: var(--text); color: var(--card); border-color: var(--text); }
   .station-layout { display: grid; gap: 6px 18px; align-items: start; }
@@ -266,6 +266,8 @@
   .rose-col .seg button { padding: 2px 10px; }
   .plot .pt { stroke: none; }                      /* wind direction dots */
   .plot .pt.s1 { fill: var(--series-1); }
+  .plot .pt.s2 { fill: var(--series-2); }
+  .rose-name { font-size: 0.85rem; font-weight: 600; margin: 10px 0 2px; }
   .plot .halo { paint-order: stroke; stroke: var(--card); stroke-width: 3px; }  /* label readable over the wedges */
   .rose .wedge { stroke: var(--card); stroke-width: 1.5; }   /* a thin gap between pieces */
   .rose .b1, .swatch.b1 { fill: var(--rose-1); background: var(--rose-1); }
@@ -452,7 +454,8 @@ const WX_ZONES = [
     ],
     cams: [
       { type: "cnfaic", id: "hatch",    page: "hatch",    minutes: [29],    name: "Hatch Peak" },
-      { type: "cnfaic", id: "marmot",   page: "marmot",   minutes: [4],     name: "Marmot" },
+      { type: "cnfaic", id: "marmot",   page: "marmot",   minutes: [4],     name: "Marmot: Hatcher Pass Lodge snow stake" },
+      { type: "cnfaic", id: "marmotRidge", page: "marmot", minutes: [29], name: "Marmot, looking north" },
       { type: "dot",    site: 372, view: 1, name: "Hatcher Pass Rd MP 15" },
       { type: "dot",    site: 372, view: 2, name: "Hatcher Pass Rd MP 15, zoomed" },
     ],
@@ -486,7 +489,6 @@ const WX_ZONES = [
     avgAreas: ["Turnagain Pass"],
     stations: [
       { id: "SERA2", name: "Seattle Ridge",         elev: 2400 },
-      { id: "ARRA2", name: "AKRR Mile 43 Peak",     elev: 3700 },
       { id: "SNBA2", name: "Sunburst",              elev: 3800 },
     ],
     cams: [
@@ -1760,9 +1762,11 @@ const obsTime = ms => new Date(ms).toLocaleString("en-US",
 
 // One table row: station | temperature | wind | time of the latest reading.
 // Big number = latest reading. Small line under it = the last 24 hours.
-function buildStationRow(st, obs) {
+// keyCls = the station's chart color ("s1", "s2"), or null for a zone with one station.
+function buildStationRow(st, obs, keyCls) {
   const tr = el("tr");
   const th = el("th");
+  if (keyCls) th.appendChild(el("span", "key " + keyCls));   // matches its line on the charts
   th.appendChild(extLink(st.name, `https://www.weather.gov/wrh/timeseries?site=${st.id}`));
   th.appendChild(el("span", "sub", `${commas(st.elev)} ft`));
   tr.appendChild(th);
@@ -1823,7 +1827,8 @@ async function fillStations(zone, box) {
   const body = el("tbody");
   // The table only uses the last 24 hours. "obs &&" keeps a failed station as null.
   const dayAgo = Date.now() - 24 * HOUR;
-  results.forEach(({ st, obs }) => body.appendChild(buildStationRow(st, obs && obs.filter(o => o.t >= dayAgo))));
+  results.forEach(({ st, obs }, i) => body.appendChild(
+    buildStationRow(st, obs && obs.filter(o => o.t >= dayAgo), results.length > 1 ? "s" + (i + 1) : null)));
   table.appendChild(body);
   const wrap = el("div", "table-wrap");
   wrap.appendChild(table);
@@ -1835,7 +1840,7 @@ async function fillStations(zone, box) {
   chartDrawers.push(detail.draw);                  // and again if the window changes size
 }
 
-// ---------- A week of graphs and a wind rose, one station at a time ----------
+// ---------- A week of graphs and a wind rose for each zone's stations ----------
 
 // The charts use "Alaska clock time stored as if it were UTC" (the same trick as
 // the SNOTEL charts), so midnight lines and day names fall on Alaska days.
@@ -1851,96 +1856,98 @@ function akClock(ms) {
   return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute);
 }
 
-// The station buttons and graphs under the table. Returns the part to put on
-// the page (box) and a draw() to call once it's there: a chart needs to be on
-// the page to know how wide it can be.
+// The graphs under the table: all of a zone's stations on the same charts, one
+// color per station (like the SNOTEL charts), plus a wind rose for each station.
+// Returns the part to put on the page (box) and a draw() to call once it's there:
+// a chart needs to be on the page to know how wide it can be.
 function buildStationDetail(results) {
-  const ok = results.filter(r => r.obs && r.obs.length);
+  // Give each station its color by its place in the list (1st = s1 = blue, 2nd = s2 = orange),
+  // so the colors still match the table if one station fails to load.
+  // "{ ...r, cls }" copies r and adds one more piece, cls.
+  const all = results.map((r, i) => ({ ...r, cls: "s" + (i + 1) }));
+  const ok = all.filter(r => r.obs && r.obs.length);
   const box = el("div");
   if (ok.length === 0) return { box, draw: () => {} };
-  const picker = el("div", "seg"), body = el("div");
-  if (ok.length > 1) box.appendChild(picker);     // no buttons needed for a single station
-  box.appendChild(body);
-  // Start on the highest station (last in the list): ridgetop wind matters most for wind loading.
-  const view = { current: ok[ok.length - 1], roseHours: 24 };
-  const buttons = ok.map(r => {
-    const b = el("button", null, r.st.name);
-    b.type = "button";
-    b.onclick = () => { view.current = r; draw(); };
-    picker.appendChild(b);
-    return b;
-  });
+  const view = { roseHours: 24 };                 // how far back the wind roses look
   view.setRoseHours = h => { view.roseHours = h; draw(); };
-  // "aria-pressed" marks the chosen button, for the styling and for screen readers
-  function draw() {
-    buttons.forEach((b, i) => b.setAttribute("aria-pressed", ok[i] === view.current));
-    drawStationGraphs(body, view.current, view);
-  }
+  function draw() { drawStationGraphs(box, ok, view); }
   return { box, draw };
 }
 
-// One station's week: temperature, humidity, wind and wind direction charts,
-// with the wind rose beside them on a wide screen (below them on a phone).
-function drawStationGraphs(body, result, view) {
-  const { st, obs } = result;                     // "destructuring": pull st and obs out of result
+// A week of temperature, humidity, wind and wind direction for every station in
+// the zone, with the wind roses beside the charts on a wide screen (below them on a phone).
+function drawStationGraphs(body, stations, view) {
   body.replaceChildren();
   const t1 = akClock(Date.now()), t0 = t1 - STATION_DAYS * DAY;
-  // The readings of one measurement, oldest first, in Alaska clock time.
+  // One station's readings of one measurement, oldest first, in Alaska clock time.
   // "keep" is an optional extra test a reading has to pass.
-  const pts = (key, keep = () => true) => obs
+  const pts = (obs, key, keep = () => true) => obs
     .filter(o => o[key] !== null && keep(o))
     .map(o => ({ t: akClock(o.t), v: o[key] }))
     .reverse();
+  // One line (or set of dots) per station, each in its station's color
+  const seriesFor = (key, keep) => stations.map(r => ({ name: r.st.name, cls: r.cls, pts: pts(r.obs, key, keep) }));
 
   const layout = el("div", "station-layout");
   const charts = el("div"), roseCol = el("div", "rose-col");
   layout.append(charts, roseCol);
   body.appendChild(layout);
-  const addChart = (title, series, opts, legend) => {
+  const addChart = (title, series, opts) => {
     const wrap = el("div", "chart");
     wrap.appendChild(el("div", "chart-title", title));
-    if (legend) wrap.appendChild(legend);
     const plot = el("div", "plot");
     wrap.appendChild(plot);
     charts.appendChild(wrap);
     drawLineChart(plot, series, { title, t0, t1, ...opts });   // "...opts" adds the extra settings
   };
 
-  addChart("Air temperature (°F)", [{ name: "Temperature", cls: "s1", pts: pts("temp") }],
+  addChart("Air temperature (°F)", seriesFor("temp"),
            { unit: "°F", minSpan: 20, ref: 32, refLabel: "freezing" });
-  addChart("Relative humidity (%)", [{ name: "Humidity", cls: "s1", pts: pts("rh") }],
+  addChart("Relative humidity (%)", seriesFor("rh"),
            { unit: "%", range: [0, 100], ticks: [0, 50, 100], height: 110 });
-  // Two lines on one chart (same unit, mph), so it gets a legend
-  const key = (cls, text) => { const sp = el("span"); sp.append(el("span", "key " + cls), text); return sp; };
-  const legend = el("div", "chart-legend");
-  legend.append(key("s1", "Wind speed"), key("s2", "Gust"));
-  addChart("Wind (mph)", [{ name: "Speed", cls: "s1", pts: pts("wind") }, { name: "Gust", cls: "s2", pts: pts("gust") }],
-           { unit: "mph", minSpan: 20 }, legend);
+  // Wind speed and gusts get their own charts (four lines on one chart is hard to read),
+  // but the same scale, so the same height means the same mph on both.
+  // .flatMap() joins the lists of values into one long list.
+  const speeds = seriesFor("wind"), gusts = seriesFor("gust");
+  const windMax = Math.max(20, ...speeds.concat(gusts).flatMap(s => s.pts.map(p => p.v)));
+  const windTicks = niceTicks(0, windMax, 4);
+  const windScale = { unit: "mph", range: [0, windTicks[windTicks.length - 1]], ticks: windTicks };
+  addChart("Wind speed (mph)", speeds, windScale);
+  addChart("Wind gusts (mph)", gusts, windScale);
   // Direction means nothing when it's calm, so leave those readings out
   const DIR_TICKS = { 0: "N", 90: "E", 180: "S", 270: "W", 360: "N" };
-  addChart("Wind direction (blowing from)",
-           [{ name: "From", cls: "s1", pts: pts("dir", o => !(o.wind !== null && o.wind < 1)) }],
+  addChart("Wind direction (blowing from)", seriesFor("dir", o => !(o.wind !== null && o.wind < 1)),
            { unit: "dir", range: [0, 360], ticks: [0, 90, 180, 270, 360], tickLabel: v => DIR_TICKS[v],
              dots: true, height: 120 });
 
-  // The wind rose, with buttons for how far back it looks
+  // Wind roses, one per station, with buttons for how far back they look
   roseCol.appendChild(el("div", "chart-title", "Wind rose"));
   const seg = el("div", "seg");
   [[24, "24 hours"], [STATION_DAYS * 24, `${STATION_DAYS} days`]].forEach(([h, text]) => {
     const b = el("button", null, text);
     b.type = "button";
-    b.setAttribute("aria-pressed", view.roseHours === h);
+    b.setAttribute("aria-pressed", view.roseHours === h);   // marks the chosen button
     b.onclick = () => view.setRoseHours(h);
     seg.appendChild(b);
   });
   roseCol.appendChild(seg);
-  const rose = el("div", "plot rose");
-  roseCol.appendChild(rose);
-  drawWindRose(rose, obs, view.roseHours);
+  for (const r of stations) {
+    if (stations.length > 1) {
+      const name = el("div", "rose-name");
+      name.append(el("span", "key " + r.cls), r.st.name);
+      roseCol.appendChild(name);
+    }
+    const rose = el("div", "plot rose");
+    roseCol.appendChild(rose);
+    drawWindRose(rose, r.obs, view.roseHours);
+  }
 
+  const which = stations.length > 1
+    ? "Line colors match the station table above."
+    : `${stations[0].st.name}, ${commas(stations[0].st.elev)} ft.`;
   body.appendChild(el("div", "meta",
-    `${st.name}, ${commas(st.elev)} ft. Past ${STATION_DAYS} days, Alaska time. Breaks in a line = no reading. ` +
-    "Point at or tap a chart or the wind rose to read values."));
+    `${which} Past ${STATION_DAYS} days, Alaska time. Breaks in a line = no reading. ` +
+    "Point at or tap a chart or a wind rose to read values."));
 }
 
 // Wind speed groups for the wind rose, the same as CNFAIC's (mph)
@@ -2267,8 +2274,9 @@ function drawLineChart(box, series, opts) {
     svg += `<path class="line ${s.cls}" d="${d}"/>`;
   }
   // Latest value at the right end of each line. If two labels would overlap,
-  // push them apart so both can be read.
-  const ends = series.filter(s => s.pts.length).map(s => {
+  // push them apart so both can be read. A line that stopped more than 6 hours
+  // before the end of the chart gets no label, so an old value isn't read as current.
+  const ends = series.filter(s => s.pts.length && opts.t1 - s.pts[s.pts.length - 1].t <= 6 * HOUR).map(s => {
     const p = s.pts[s.pts.length - 1];
     return { x: x(p.t), y: y(p.v), v: p.v };
   });

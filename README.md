@@ -12,8 +12,9 @@ Everything is in `index.html`. It fetches live data in your browser each time it
   [Hatcher Pass Avalanche Center (HPAC)](https://hpavalanche.org), through the avalanche.org public API
 - NWS Anchorage Area Forecast Discussion and Avalanche Weather Guidance (mountain forecast
   by elevation band, with 48-hour new snow and water totals)
-- NWS weather station observations: a week of temperature, humidity, wind and wind direction
-  graphs per station, plus a wind rose (past 24 hours or 7 days), modeled on the CNFAIC station pages
+- NWS weather station observations: a current conditions table, then a week of temperature,
+  humidity, wind speed, gust and wind direction graphs with all of a zone's stations on the same
+  charts (like the SNOTEL charts), plus a wind rose per station (past 24 hours or 7 days)
 - GOES-West GeoColor and infrared satellite loops (NOAA/NESDIS STAR) and upper-air maps
   (University of Washington)
 - Webcams from CNFAIC and the [Alaska DOT&PF road weather site](https://roadweather.alaska.gov),
