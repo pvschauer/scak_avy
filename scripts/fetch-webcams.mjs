@@ -60,6 +60,15 @@ async function main() {
       const r = await fetch(`${cam.url}?t=${now}`, { signal: AbortSignal.timeout(20000) });
       if (!r.ok) throw new Error("answered " + r.status);
       const original = Buffer.from(await r.arrayBuffer());
+      // A picture starts with a few fixed bytes (JPEG: FF D8, PNG: 89 50). If this answer
+      // doesn't, the site sent something else, such as an error or "are you a robot?" page.
+      // Say what it was, so the run's log shows why, and skip this camera this run.
+      const isPicture = (original[0] === 0xff && original[1] === 0xd8) || (original[0] === 0x89 && original[1] === 0x50);
+      if (!isPicture) {
+        const text = original.toString("utf8", 0, 2000);
+        const title = (text.match(/<title[^>]*>([^<]*)/i) || [])[1] || text.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").slice(0, 120);
+        throw new Error(`sent ${r.headers.get("content-type") || "something"}, not a picture: "${title.trim()}"`);
+      }
       // A fingerprint of the picture. Same fingerprint as last time = camera hasn't updated.
       const hash = createHash("sha1").update(original).digest("hex").slice(0, 16);
       const last = frames[frames.length - 1];
