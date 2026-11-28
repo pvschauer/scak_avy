@@ -33,11 +33,7 @@ browser each time the page opens:
 - Webcams from CNFAIC and the [Alaska DOT&PF road weather site](https://roadweather.alaska.gov),
   each with a picture loop (CNFAIC: last 6 hours; DOT: last 12 hours, one picture per hour).
   Tap a DOT picture to step through every camera view at that site. Alyeska Resort's
-  webcams and Borealis Broadband's Arctic Valley camera show the newest picture. Where
-  [Windy.com](https://www.windy.com/webcams/1668451794) saves pictures from one of them
-  (Arctic Valley, and Alyeska's Top and Base of Glacier Bowl Express), Windy's free 24-hour loop
-  player sits right after the picture. It starts stopped; press play on it. Windy's third Alyeska
-  camera (upper mountain, looking west) is shown as a loop on its own.
+  webcams and Borealis Broadband's Arctic Valley camera show the newest picture.
 - SNOTEL snow depth, SWE (snow water equivalent) and temperature charts from USDA NRCS (past 7 days, hourly)
 - Avalanche observations: buttons that open CNFAIC's and HPAC's observation pages on the
   past week. The page also has its own map and per-zone cards with "Read" check boxes,

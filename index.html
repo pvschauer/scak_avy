@@ -44,8 +44,7 @@
     of Washington upper-air maps.
     Webcams: CNFAIC (https://www.cnfaic.org/weather/), Alaska DOT&PF road weather
     cameras (https://roadweather.alaska.gov), Alyeska Resort (https://www.alyeskaresort.com/webcams/)
-    and Borealis Broadband's Arctic Valley camera. Three of them also get Windy.com's free
-    24-hour loop player (https://api.windy.com/webcams/terms).
+    and Borealis Broadband's Arctic Valley camera.
     Stations not in the NWS feed (Peak 3 from CNFAIC, and Alyeska's Summit, Max's and
       Mid from https://wxstns.net/wxstns/aknet/ALYESKA.html) are copied into
       data/stations.json by the same free GitHub job as the observations below.
@@ -282,11 +281,6 @@
   .cam { margin: 0; min-width: 0; }
   /* Same shape for every picture; "contain" shows the whole picture with black bars, no cropping */
   .cam img { aspect-ratio: 16 / 9; object-fit: contain; }
-  /* Windy's loop player is a small web page inside ours (an "iframe"), the same shape
-     as the pictures. On a phone it takes both columns so its buttons aren't too small,
-     and so does the picture before it, so the two sit one above the other with no gap. */
-  @media (max-width: 640px) { .cam.wide, .cam.has-loop { grid-column: span 2; } }
-  .cam iframe { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; background: #000; }
   .cam figcaption { font-size: 0.82rem; margin-top: 4px; }
   .cam .controls { margin: 4px 0 0; }
   /* Full-size webcam viewer (a "dialog": a box that opens on top of the page) */
@@ -582,7 +576,7 @@
     <a href="https://hpavalanche.org" target="_blank" rel="noopener">Hatcher Pass Avalanche Center (HPAC)</a>
     through the avalanche.org public API. Weather comes from NWS Anchorage, NOAA (NESDIS and the Ocean Prediction Center)
     and the University of Washington, and station readings from NWS, CNFAIC and Alyeska Resort. Webcams come from CNFAIC,
-    Alaska DOT&amp;PF road weather, Alyeska Resort and Borealis Broadband (loops through Windy.com). Snow data comes from
+    Alaska DOT&amp;PF road weather, Alyeska Resort and Borealis Broadband. Snow data comes from
     USDA NRCS SNOTEL. Observations are sent in by the public and
     the avalanche centers' staff through avalanche.org; they have not all been checked. This page is a summary. Always read the full
     forecast before you go.
@@ -648,11 +642,6 @@ const ZONES = [
 //     url     = the picture
 //     page    = the page it comes from; source = that site's name, for its link
 //     when    = (optional) what to say about the picture's time
-//     windyId = (optional) for a camera that Windy.com saves pictures from: the number in
-//               its Windy address, windy.com/webcams/<windyId>. Windy's free 24-hour loop
-//               player is then shown right after the picture (it starts stopped).
-//   type "windy": only Windy's 24-hour loop player, for a camera we have no picture
-//     address for. windyId and name as above.
 // camLinks = (optional) extra webcam links shown under a zone's webcams, as [text, address].
 //
 // snotel = the NRCS SNOTEL stations graphed for each zone (up to 2 per zone).
@@ -696,13 +685,11 @@ const WX_ZONES = [
       { type: "cnfaic", id: "p3east",   page: "peak3",    minutes: [0],     name: "Peak 3, east" },
       { type: "cnfaic", id: "p3south",  page: "peak3",    minutes: [0],     name: "Peak 3, south" },
       // Borealis Broadband's camera at the Arctic Valley ski area (T-bar and Chair 2).
-      // "MEGA" = their 1280 x 960 picture. Windy.com saves its pictures, so Windy's
-      // loop player comes after it (Windy lists it as "Anchorage > North-east").
+      // "MEGA" = their 1280 x 960 picture.
       { type: "img", url: "https://staticcams.borealisbroadband.net/ArcticValleyCam/MEGA",
         name: "Arctic Valley ski area", source: "Borealis Broadband",
         page: "https://www.borealisbroadband.net/cams/arcticvalleycam/",
-        when: "Newest picture. Its date and time are printed across the top.",
-        windyId: "1668451794" },
+        when: "Newest picture. Its date and time are printed across the top." },
     ],
     snotel: [
       { triplet: "1070:AK:SNTL", name: "Anchorage Hillside", elev: 1910 },
@@ -723,23 +710,14 @@ const WX_ZONES = [
         link: "https://wxstns.net/wxstns/aknet/ALYSUM.html" },
     ],
     // Alyeska Resort's own webcams (https://www.alyeskaresort.com/webcams/).
-    // Windy.com saves pictures from two of them, so those two get Windy's 24-hour loop
-    // player, like Arctic Valley. Matched Nov 28, 2026: Windy's "Alyeska > South" names Base6.jpg
-    // as its source; "Alyeska > North-east" shows the same lift tower and terminal as TopGBX.jpg.
-    // Windy's third Alyeska camera, "Alyeska > West" (upper mountain, looking west), is probably
-    // the Turnagain Arm camera, but that couldn't be checked at night, so it's shown on its own
-    // at the end. Windy has no other cameras within 10 miles of Alyeska (checked Nov 28, 2026).
     cams: [
-      { type: "img", url: "https://www.alyeskaresort.com/webcamsfolder/TopGBX.jpg",    name: "Top of Glacier Bowl Express",
-        windyId: "1715407147" },
+      { type: "img", url: "https://www.alyeskaresort.com/webcamsfolder/TopGBX.jpg",    name: "Top of Glacier Bowl Express" },
       { type: "img", url: "https://www.alyeskaresort.com/webcamsfolder/Chair4_4.jpg",  name: "Max's Mountain" },
       { type: "img", url: "https://www.alyeskaresort.com/webcamsfolder/TramUpper.jpg", name: "Upper Tram" },
       { type: "img", url: "https://www.alyeskaresort.com/webcamsfolder/NorthFace.jpg", name: "The North Face" },
       { type: "img", url: "https://www.alyeskaresort.com/webcamsfolder/Mombo.jpg",     name: "Denali view" },
-      { type: "img", url: "https://www.alyeskaresort.com/webcamsfolder/Base6.jpg",     name: "Base of Glacier Bowl Express",
-        windyId: "1705035340" },
+      { type: "img", url: "https://www.alyeskaresort.com/webcamsfolder/Base6.jpg",     name: "Base of Glacier Bowl Express" },
       { type: "img", url: "https://www.alyeskaresort.com/webcamsfolder/Turnagain.jpg", name: "Turnagain Arm" },
-      { type: "windy", windyId: "1715407005", name: "Alyeska upper mountain, looking west" },
     ],
     camLinks: [
       ["Glacier Bowl 360° panorama", "https://alyeskaresort.roundshot.com/glacierbowl"],
@@ -2168,32 +2146,6 @@ document.addEventListener("keydown", ev => {
   if (ev.key === "ArrowRight") showView(viewer.i + 1);
 });
 
-// Windy.com's free 24-hour loop player for a camera Windy saves pictures from.
-// It's a small web page inside ours (an "iframe"), with its own Play button; it
-// starts stopped. Free, no key needed. Windy's terms ask for the
-// "Webcams provided by windy.com" line: https://api.windy.com/webcams/terms
-function buildWindyFigure(cam) {
-  const fig = el("figure", "cam wide");
-  const frame = el("iframe");
-  frame.src = `https://webcams.windy.com/webcams/public/embed/player/${cam.windyId}/day`;
-  frame.title = cam.name + " webcam, 24-hour loop (Windy.com)";
-  frame.loading = "lazy";                        // load only when scrolled near
-  frame.allow = "fullscreen";                    // so its full-screen button works
-  fig.appendChild(frame);
-  const cap = el("figcaption");
-  cap.appendChild(el("b", null, cam.name + ": 24-hour loop"));
-  cap.appendChild(el("div", "meta",
-    "Press \u25B6 on the picture to play the last 24 hours. Windy's free player may show an ad."));
-  const controls = el("div", "controls");
-  controls.append("Webcams provided by ");
-  controls.appendChild(extLink("windy.com", "https://www.windy.com/"));
-  controls.append(" — ");
-  controls.appendChild(extLink("add a webcam", "https://www.windy.com/webcams/add"));
-  cap.appendChild(controls);
-  fig.appendChild(cap);
-  return fig;
-}
-
 // One webcam: picture, name, time, and buttons/links under it.
 function buildCamFigure(cam) {
   const fig = el("figure", "cam");
@@ -2275,13 +2227,7 @@ function buildCamSection(zone) {
     return sec;
   }
   const grid = el("div", "cam-grid");
-  zone.cams.forEach(cam => {
-    if (cam.type === "windy") { grid.appendChild(buildWindyFigure(cam)); return; }   // a Windy loop on its own
-    const fig = buildCamFigure(cam);
-    if (cam.windyId) fig.classList.add("has-loop");   // (for the phone layout, see the style section)
-    grid.appendChild(fig);
-    if (cam.windyId) grid.appendChild(buildWindyFigure(cam));   // its 24-hour loop, right after it
-  });
+  zone.cams.forEach(cam => grid.appendChild(buildCamFigure(cam)));
   sec.appendChild(grid);
   if (zone.camLinks) {
     const more = el("div", "meta");
