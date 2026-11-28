@@ -3209,13 +3209,20 @@ async function loadObservations() {
     hp.appendChild(extLink("HPAC observations →", "https://hpavalanche.org/observations/#/view/observations"));
     meta.replaceChildren(
       el("div", null, "Chugach zones (Front Range, Turnagain and Girdwood, Summit), straight from CNFAIC's website. " +
-        "Use its Zone menu to pick a zone, and tap an observation to read it."), hp);
+        "It opens on the past week. Use its Zone menu to pick a zone, and tap an observation to read it."), hp);
+    // Open it on the past week (Paul's pick). CNFAIC's page takes the dates in its
+    // address, the same way its own "Past Week" choice writes them:
+    //   #/view/observations?startDate=2026-11-20&endDate=2026-11-27
+    // The dates are Alaska days. "en-CA" happens to write dates as YYYY-MM-DD.
+    const akDay = ms => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Anchorage" }).format(new Date(ms));
+    const cnfaicObs = "https://www.cnfaic.org/observations/#/view/observations" +
+      `?startDate=${akDay(Date.now() - 7 * 24 * HOUR)}&endDate=${akDay(Date.now())}`;
     const frame = el("iframe", "obs-frame");
-    frame.src = "https://www.cnfaic.org/observations/#/view/observations";
-    frame.title = "CNFAIC observations";
+    frame.src = cnfaicObs;
+    frame.title = "CNFAIC observations, past week";
     frame.loading = "lazy";                        // load only when scrolled near
     const open = el("div", "meta");
-    open.appendChild(extLink("Open CNFAIC observations in a new tab →", "https://www.cnfaic.org/observations/#/view/observations"));
+    open.appendChild(extLink("Open CNFAIC observations in a new tab →", cnfaicObs));
     zonesBox.replaceChildren(frame, open);
     return;
   }
