@@ -6,9 +6,11 @@
     One self-contained web page. Double-click it and it opens in your browser.
     Every time it opens (or you press "Refresh"), it pulls the latest data and draws:
       1. Zone cards: avalanche danger, problems and bottom line for four zones
-      2. Regional weather: NWS discussions, satellite loops (infrared and GeoColor), upper-air maps
-      3. Zone weather: NWS mountain forecast, weather stations, webcams and
-         SNOTEL graphs for each zone (Girdwood and Turnagain Pass separately)
+      2. Regional weather: NWS forecast discussion, mountain weather summary,
+         satellite loops (GeoColor and infrared), upper-air maps
+      3. Zone weather, one full-width card per zone (Girdwood and Turnagain Pass
+         separately): webcams, NWS mountain forecast, weather stations (a week of
+         graphs and a wind rose, like the CNFAIC station pages), SNOTEL graphs
 
   How it is built (three parts, like sections of a CRBasic program):
     1. <style>  : how things LOOK (colors, spacing). Like a display/format setting.
@@ -28,8 +30,8 @@
     and mountain weather station readings
       https://api.weather.gov/stations/<id>/observations
     NOAA/NESDIS STAR satellite images and University of Washington upper-air maps.
-    Webcams: CNFAIC (https://www.cnfaic.org/weather/) and Alaska DOT&PF 511
-    (https://511.alaska.gov/cctv).
+    Webcams: CNFAIC (https://www.cnfaic.org/weather/) and Alaska DOT&PF road weather
+    cameras (https://roadweather.alaska.gov).
     SNOTEL: NRCS Air and Water Database (AWDB) web service
       https://wcc.sc.egov.usda.gov/awdbRestApi/services/v1/data
 
@@ -62,6 +64,9 @@
     --norating: #9aa3ad;    /* no rating issued */
     --series-1: #257de0;    /* chart line, 1st station (blue) */
     --series-2: #f47230;    /* chart line, 2nd station (orange) */
+    /* Wind rose speed groups: one blue, light (slow) to dark (fast).
+       Checked with a color-contrast script so each step stands apart. */
+    --rose-1: #84b9f3; --rose-2: #338ced; --rose-3: #1b64be; --rose-4: #0e3d7e;
   }
   /* Dark mode: if your phone/computer is set to dark mode, swap the base colors. */
   @media (prefers-color-scheme: dark) {
@@ -69,6 +74,8 @@
       --bg: #11161d; --card: #1a212b; --text: #e6ebf1;
       --muted: #9aa6b5; --line: #2c3642; --link: #7fb2ec;
       --series-1: #338ced; --series-2: #e76624;   /* tuned to show up on the dark cards */
+      /* On a dark card, slow = dark blue that sits back, fast = bright */
+      --rose-1: #1757ac; --rose-2: #257de0; --rose-3: #6aabf1; --rose-4: #cce3fd;
     }
   }
 
@@ -166,9 +173,16 @@
 
   /* Images: fill the panel width but never get bigger than their real size */
   .wx-img { display: block; width: 100%; height: auto; border-radius: 6px; background: #000; }
-  /* Satellite loops: side by side when there's room for two 280px columns, else stacked */
-  .sat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; align-items: start; }
-  .sat-grid figure { margin: 0; min-width: 0; }
+  /* Satellite loops: one under the other, each centered.
+     GeoColor fills the width up to 1100px (its pictures are 900px wide, so much
+     wider just looks blurry). The square infrared picture stops at 80% of the
+     screen height ("80vh") so the whole picture fits on screen. */
+  .sat-stack { display: grid; gap: 22px; }
+  .sat-stack figure { margin: 0; min-width: 0; text-align: center; }
+  .sat-stack .controls { justify-content: center; }
+  .sat-stack .wx-img { margin: 0 auto; }
+  #gc-img { max-width: 1100px; }
+  #ir-img { width: auto; max-width: 100%; max-height: 80vh; }
   .sat-title { font-weight: 600; font-size: 0.9rem; }
   .ua-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
   .ua-grid figure { margin: 0; min-width: 0; }
@@ -200,6 +214,20 @@
   .cam img { aspect-ratio: 16 / 9; object-fit: contain; }
   .cam figcaption { font-size: 0.82rem; margin-top: 4px; }
   .cam .controls { margin: 4px 0 0; }
+  /* Full-size webcam viewer (a "dialog": a box that opens on top of the page) */
+  #viewer { border: none; border-radius: 10px; padding: 10px; width: min(1100px, 96vw); max-height: 96vh;
+            background: var(--card); color: var(--text); }
+  #viewer::backdrop { background: rgba(0, 0, 0, 0.75); }   /* darkens the page behind it */
+  .viewer-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-bottom: 8px; }
+  .viewer-bar .grow { flex: 1; min-width: 0; }
+  .viewer-bar.under { margin: 8px 0 4px; }        /* the row under the picture */
+  /* On a phone, put the view name on its own line above the Prev / Next / Close buttons.
+     "order: -1" moves it first; "flex-basis: 100%" makes it take the whole row. */
+  @media (max-width: 600px) {
+    .viewer-bar:first-child .grow { order: -1; flex-basis: 100%; }
+  }
+  #v-img { display: block; width: 100%; max-height: 78vh; object-fit: contain; background: #000;
+           border-radius: 6px; cursor: pointer; }
   /* SNOTEL: a line of readings per station, then small line charts */
   .snotel-now { font-size: 0.85rem; margin: 2px 0 4px; }
   .key { display: inline-block; width: 16px; border-top: 2px solid; vertical-align: middle; margin-right: 6px; }
@@ -226,6 +254,29 @@
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18);
   }
   .tip .meta { margin: 0; }
+  /* Weather station graphs: buttons to pick a station, then charts with the wind rose
+     beside them on a wide screen (below them on a phone) */
+  .seg { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 4px; }
+  .seg button[aria-pressed="true"] { background: var(--text); color: var(--card); border-color: var(--text); }
+  .station-layout { display: grid; gap: 6px 18px; align-items: start; }
+  @media (min-width: 900px) { .station-layout { grid-template-columns: 1fr 300px; } }
+  .chart-legend { font-size: 0.8rem; color: var(--muted); }
+  .chart-legend span + span { margin-left: 12px; }
+  .rose-col .seg { margin: 4px 0; }
+  .rose-col .seg button { padding: 2px 10px; }
+  .plot .pt { stroke: none; }                      /* wind direction dots */
+  .plot .pt.s1 { fill: var(--series-1); }
+  .plot .halo { paint-order: stroke; stroke: var(--card); stroke-width: 3px; }  /* label readable over the wedges */
+  .rose .wedge { stroke: var(--card); stroke-width: 1.5; }   /* a thin gap between pieces */
+  .rose .b1, .swatch.b1 { fill: var(--rose-1); background: var(--rose-1); }
+  .rose .b2, .swatch.b2 { fill: var(--rose-2); background: var(--rose-2); }
+  .rose .b3, .swatch.b3 { fill: var(--rose-3); background: var(--rose-3); }
+  .rose .b4, .swatch.b4 { fill: var(--rose-4); background: var(--rose-4); }
+  .rose .hit { fill: transparent; }
+  .rose .hit.on { fill: var(--line); fill-opacity: 0.35; }
+  .rose svg { margin: 0 auto; }
+  .rose-legend { display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 0.8rem; margin-top: 4px; }
+  .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
   /* On a phone, tighten the tables and let the summary wrap so it fits without scrolling */
   @media (max-width: 600px) {
     .panel { padding: 12px 10px; }
@@ -251,26 +302,16 @@
   <section class="wx" aria-label="Regional weather">
     <h2 class="wx-title">Regional weather</h2>
 
-    <!-- 1. NWS mountain weather summary (from the Avalanche Weather Guidance product) -->
-    <div class="panel" id="avg-panel"><h3>Mountain weather summary</h3><div class="meta">Loading…</div></div>
-
-    <!-- 2. NWS Area Forecast Discussion, cleaned up -->
+    <!-- 1. NWS Area Forecast Discussion, cleaned up -->
     <div class="panel" id="afd-panel"><h3>NWS Forecast Discussion (Southcentral)</h3><div class="meta">Loading…</div></div>
 
-    <!-- 3. GOES-West satellite loops, side by side on a wide screen -->
+    <!-- 2. NWS mountain weather summary (from the Avalanche Weather Guidance product) -->
+    <div class="panel" id="avg-panel"><h3>Mountain weather summary</h3><div class="meta">Loading…</div></div>
+
+    <!-- 3. GOES-West satellite loops: GeoColor, then infrared, one under the other -->
     <div class="panel">
       <h3>Satellite loops (GOES-West)</h3>
-      <div class="sat-grid">
-        <figure>
-          <figcaption class="sat-title">Alaska infrared (Band 13)</figcaption>
-          <div class="controls">
-            <button id="ir-play" type="button">Pause</button>
-            <span id="ir-time" class="meta">Loading frames…</span>
-          </div>
-          <img id="ir-img" class="wx-img" alt="GOES-West infrared satellite image of Alaska">
-          <figcaption class="meta">Brighter/colder colors = higher, colder cloud tops.
-            <a href="https://www.star.nesdis.noaa.gov/GOES/sector_band.php?sat=G18&amp;sector=ak&amp;band=13&amp;length=12" target="_blank" rel="noopener">NOAA/NESDIS STAR →</a></figcaption>
-        </figure>
+      <div class="sat-stack">
         <figure>
           <figcaption class="sat-title">North Pacific GeoColor</figcaption>
           <div class="controls">
@@ -280,6 +321,16 @@
           <img id="gc-img" class="wx-img" alt="GOES-West GeoColor satellite image of the North Pacific">
           <figcaption class="meta">Looks like a color photo in daylight; at night it switches to an infrared view.
             <a href="https://www.star.nesdis.noaa.gov/GOES/sector_band.php?sat=G18&amp;sector=np&amp;band=GEOCOLOR&amp;length=24&amp;dim=1" target="_blank" rel="noopener">NOAA/NESDIS STAR →</a></figcaption>
+        </figure>
+        <figure>
+          <figcaption class="sat-title">Alaska infrared (Band 13)</figcaption>
+          <div class="controls">
+            <button id="ir-play" type="button">Pause</button>
+            <span id="ir-time" class="meta">Loading frames…</span>
+          </div>
+          <img id="ir-img" class="wx-img" alt="GOES-West infrared satellite image of Alaska">
+          <figcaption class="meta">Brighter/colder colors = higher, colder cloud tops.
+            <a href="https://www.star.nesdis.noaa.gov/GOES/sector_band.php?sat=G18&amp;sector=ak&amp;band=13&amp;length=12" target="_blank" rel="noopener">NOAA/NESDIS STAR →</a></figcaption>
         </figure>
       </div>
     </div>
@@ -301,24 +352,42 @@
   <section class="wx" aria-label="Zone weather">
     <h2 class="wx-title">Zone weather</h2>
     <div class="meta">
+      Webcams from <a href="https://www.cnfaic.org/weather/" target="_blank" rel="noopener">CNFAIC</a> and
+      <a href="https://roadweather.alaska.gov" target="_blank" rel="noopener">Alaska DOT&amp;PF road weather</a>. Play loop shows the last
+      6 hours (CNFAIC) or 12 hours (DOT). Tap a DOT picture to see it full size and step through every view at that camera site.
       NWS mountain forecasts come from the
       <a href="https://forecast.weather.gov/product.php?issuedby=AFC&amp;product=AVG&amp;site=afc" target="_blank" rel="noopener">Avalanche Weather Guidance</a>.
       Elevations run low to high. Water = the new snow melted down. Precip type: S snow, R rain, I sleet, Z freezing rain, T thunderstorms.
       Weather station readings come from NWS (hourly, about 1 to 2 hours behind).
-      Webcams from <a href="https://www.cnfaic.org/weather/" target="_blank" rel="noopener">CNFAIC</a> and
-      <a href="https://511.alaska.gov/cctv" target="_blank" rel="noopener">Alaska DOT&amp;PF 511</a>. Tap a picture to see it full size.
       SNOTEL readings come from <a href="https://www.nrcs.usda.gov/resources/data-and-reports/snow-and-water-interactive-map" target="_blank" rel="noopener">NRCS</a>
       (hourly, provisional). SWE = snow water equivalent. Point at or tap a chart to read values.
     </div>
     <div class="zone-wx-grid" id="zone-wx"></div>
   </section>
 
+  <!-- Full-size viewer for DOT road weather cameras: step through every view at a camera site, or play a loop -->
+  <dialog id="viewer" aria-label="Webcam viewer">
+    <div class="viewer-bar">
+      <button type="button" id="v-prev" aria-label="Previous view">‹ Prev</button>
+      <div class="grow"><b id="v-title"></b><div class="meta" id="v-site"></div></div>
+      <button type="button" id="v-next" aria-label="Next view">Next ›</button>
+      <button type="button" id="v-close">Close</button>
+    </div>
+    <img id="v-img" alt="">
+    <div class="viewer-bar under">
+      <button type="button" id="v-play">Play loop</button>
+      <span class="meta grow" id="v-when"></span>
+      <a id="v-link" target="_blank" rel="noopener">DOT road weather →</a>
+    </div>
+    <div class="meta">Tap the picture or use the arrow keys for the next view. A loop shows the last 12 hours, one picture per hour.</div>
+  </dialog>
+
   <footer>
     Forecasts come from the
     <a href="https://www.cnfaic.org" target="_blank" rel="noopener">Chugach Avalanche Center (CNFAIC)</a> and
     <a href="https://hpavalanche.org" target="_blank" rel="noopener">Hatcher Pass Avalanche Center (HPAC)</a>
     through the avalanche.org public API. Weather comes from NWS Anchorage, NOAA/NESDIS
-    and the University of Washington. Webcams come from CNFAIC and Alaska DOT&amp;PF 511. Snow data comes from
+    and the University of Washington. Webcams come from CNFAIC and Alaska DOT&amp;PF road weather. Snow data comes from
     USDA NRCS SNOTEL. This page is a summary. Always read the full
     forecast before you go.
   </footer>
@@ -361,9 +430,10 @@ const ZONES = [
 //     minutes = the minute(s) past each half hour when the camera usually saves a picture.
 //               We read these from a week of CNFAIC's picture archive on Nov 27, 2026.
 //               They are used to find past pictures for the loop (see "Webcams" below).
-//   type "511": an Alaska DOT&PF 511 camera view.
-//     id      = the view number, as in https://511.alaska.gov/map/Cctv/<id>
-//     511 keeps no picture history we can reach, so these show the latest picture only.
+//   type "dot": an Alaska DOT&PF road weather camera (the same cameras 511 shows).
+//     site    = DOT's road weather site number, as in https://roadweather.alaska.gov/sites/<site>/cameras
+//     view    = which camera view at that site (0, 1, 2, ...), as in .../cameras/<view>
+//     DOT keeps about 24 hours of pictures for each view, so these get a loop too.
 //
 // snotel = the NRCS SNOTEL stations graphed for each zone (up to 2 per zone).
 //   triplet = NRCS's station code, "number:state:network". Elevations are in feet.
@@ -383,8 +453,8 @@ const WX_ZONES = [
     cams: [
       { type: "cnfaic", id: "hatch",    page: "hatch",    minutes: [29],    name: "Hatch Peak" },
       { type: "cnfaic", id: "marmot",   page: "marmot",   minutes: [4],     name: "Marmot" },
-      { type: "511",    id: 412,  name: "Hatcher Pass Rd MP 15" },
-      { type: "511",    id: 413,  name: "Hatcher Pass Rd MP 15, zoomed" },
+      { type: "dot",    site: 372, view: 1, name: "Hatcher Pass Rd MP 15" },
+      { type: "dot",    site: 372, view: 2, name: "Hatcher Pass Rd MP 15, zoomed" },
     ],
     snotel: [
       { triplet: "641:AK:SNTL",  name: "Frostbite Bottom",   elev: 2690 },
@@ -423,9 +493,9 @@ const WX_ZONES = [
       { type: "cnfaic", id: "sunburst", page: "sunburst", minutes: [7],     name: "Sunburst" },
       { type: "cnfaic", id: "seattle1", page: "seattle",  minutes: [29, 0], name: "Seattle Ridge 1" },
       { type: "cnfaic", id: "seattle2", page: "seattle",  minutes: [0, 29], name: "Seattle Ridge 2" },
-      { type: "511",    id: 239,  name: "Tincan up close" },
-      { type: "511",    id: 240,  name: "Eddies Ridge" },
-      { type: "511",    id: 237,  name: "Turnagain Pass snow stake" },
+      { type: "dot",    site: 104, view: 5, name: "Tincan up close" },
+      { type: "dot",    site: 104, view: 6, name: "Eddies Ridge" },
+      { type: "dot",    site: 104, view: 3, name: "Turnagain Pass snow stake" },
     ],
     snotel: [
       { triplet: "954:AK:SNTL",  name: "Turnagain Pass",     elev: 1860 },
@@ -436,7 +506,7 @@ const WX_ZONES = [
     stations: [
       { id: "SUMA2", name: "Summit Lake Ridgetop",  elev: 3800 },
     ],
-    cams: [],       // Seward Hwy MP 45.8 @ Summit Lake (511 site #11) is undecided
+    cams: [],       // Seward Hwy MP 45.8 @ Summit Lake (DOT road weather site 11, 8 views) is undecided
     snotel: [
       { triplet: "955:AK:SNTL",  name: "Summit Creek",       elev: 1340 },
     ] },
@@ -1364,6 +1434,202 @@ function extLink(text, href) {
   return a;
 }
 
+// ---------- Picture loops (shared by CNFAIC and DOT cameras) ----------
+// Turns a button into a "Play loop" / "Stop" switch.
+//   btn       = the button
+//   getFrames = an async function that finds the pictures and returns them as a
+//               list of { url, time }, oldest first (pictures already downloaded)
+//   show      = a function (frame, k, n) that puts picture k of n on screen
+// Returns a reset() function that stops the loop and forgets its pictures.
+// The full-size viewer calls it when you switch to another view.
+// The variables below are remembered between button presses (a "closure"),
+// like Static variables in a CRBasic Sub.
+function attachLoop(btn, getFrames, show) {
+  let frames = null, timer = null, i = 0, hold = 0;
+  let round = 0;          // goes up on every reset, so a slow download for an old view is ignored
+  const stop = () => {
+    clearInterval(timer); camTimers.delete(timer); timer = null;
+    btn.textContent = "Play loop";
+  };
+  btn.onclick = async () => {
+    if (timer) {                                   // pressed "Stop"
+      stop();
+      show(frames[frames.length - 1], frames.length - 1, frames.length);   // back to the newest
+      return;
+    }
+    if (!frames) {
+      const myRound = round;
+      btn.disabled = true; btn.textContent = "Loading…";
+      let found = [];
+      try { found = await getFrames(); } catch (err) { found = []; }
+      if (myRound !== round) return;               // the view changed while we waited
+      btn.disabled = false;
+      if (found.length < 2) {
+        btn.textContent = "No recent pictures";
+        btn.disabled = true;
+        return;
+      }
+      frames = found;
+    }
+    i = 0; hold = 0; show(frames[0], 0, frames.length);
+    timer = setInterval(() => {
+      if (i === frames.length - 1 && hold < 3) { hold++; return; }   // linger on the newest
+      hold = 0;
+      i = (i + 1) % frames.length;
+      show(frames[i], i, frames.length);
+    }, 600);
+    camTimers.add(timer);
+    btn.textContent = "Stop";
+  };
+  return () => {
+    if (timer) stop();
+    frames = null; round++;
+    btn.disabled = false; btn.textContent = "Play loop";
+  };
+}
+
+// ---------- Alaska DOT&PF road weather cameras ----------
+// DOT's Road Weather Information System (RWIS) website, https://roadweather.alaska.gov,
+// gets its camera data from a small public API that other web pages may read:
+//   /api/cameras/<site>          -> every view at a site, with its name and newest picture
+//   /api/cameras/<site>/<view>   -> one view's pictures from about the last 24 hours
+// Each picture comes with its time and a downloadUrl (the picture file itself).
+// Unlike 511, this gives us the view names AND a picture history, so DOT cameras
+// get a loop like the CNFAIC ones. Checked Nov 27, 2026.
+// Heads-up: the Turnagain Pass pictures are full 4K (3840 x 2160), so a loop there
+// downloads much more data than a CNFAIC loop. Hatcher Pass pictures are 1280 x 752.
+const RWIS = "https://roadweather.alaska.gov";
+const LOOP_HOURS = 12;                            // a DOT loop covers the last 12 hours...
+                                                  // ...with at most one picture per hour
+
+async function getRwisJson(path) {
+  const r = await fetch(RWIS + path);
+  if (!r.ok) throw new Error("HTTP " + r.status);
+  return await r.json();
+}
+
+// DOT gives times like "20261128050100" (year month day hour minute second), in UTC.
+// .slice(a, b) cuts out characters a to b-1; the "+" turns "2026" into the number 2026.
+function rwisTime(s) {
+  return new Date(Date.UTC(+s.slice(0, 4), +s.slice(4, 6) - 1, +s.slice(6, 8),
+                           +s.slice(8, 10), +s.slice(10, 12), +s.slice(12, 14)));
+}
+
+// Every view at one site, downloaded once and shared by all the cameras that need it.
+// We keep the *promise* (the answer that's on its way), so two cameras at the same
+// site share one download. A "Map" is a lookup table: site number -> promise.
+const rwisSites = new Map();
+function getRwisSite(site) {
+  if (!rwisSites.has(site)) {
+    const p = getRwisJson(`/api/cameras/${site}`).then(d => ({
+      name: d.description,                       // e.g. "Seward Highway MP 69.9 @ Turnagain Pass (#43)"
+      // latestImages comes as an object keyed "0", "1", ...; Object.values() makes it a list
+      views: Object.values(d.latestImages || {}).map(v => ({
+        view: v.viewNumber,
+        name: v.viewName,
+        latest: v.latestImage
+          ? { url: v.latestImage.downloadUrl, time: rwisTime(v.latestImage.dateTime) }
+          : null,
+      })),
+    }));
+    p.catch(() => rwisSites.delete(site));        // if it failed, try again next time
+    rwisSites.set(site, p);
+  }
+  return rwisSites.get(site);
+}
+
+// Pictures for one view's loop: the last LOOP_HOURS hours, at most one per clock hour,
+// oldest first. (Some views save a picture every 10 minutes; one per hour keeps the
+// download smaller.) Each picture is downloaded before the loop starts, so it plays smoothly.
+async function getRwisFrames(site, view) {
+  const d = await getRwisJson(`/api/cameras/${site}/${view}`);
+  const since = Date.now() - LOOP_HOURS * HOUR;
+  const picked = [];
+  let lastHour = null;
+  // Newest first. The times are text like "20261128050100", which sorts correctly as text.
+  const images = (d.allImages || []).slice().sort((a, b) => b.dateTime.localeCompare(a.dateTime));
+  for (const im of images) {
+    const time = rwisTime(im.dateTime);
+    if (time.getTime() < since) break;            // older than the loop needs: stop looking
+    const hour = Math.floor(time.getTime() / HOUR);
+    if (hour === lastHour) continue;              // already have this hour's picture
+    lastHour = hour;
+    picked.push({ url: im.downloadUrl, time });
+  }
+  const loaded = await Promise.all(picked.map(f => tryImage(f.url)));
+  return picked.filter((f, k) => loaded[k]).reverse();   // drop any that failed, oldest first
+}
+
+// Show a DOT picture's time, and warn if it's more than 2 hours old.
+// (Some DOT cameras stop sending pictures at night.)
+function showRwisTime(when, time) {
+  const old = Date.now() - time.getTime() > 2 * HOUR;
+  when.textContent = fmtTime(time.toISOString()) + (old ? " (no newer picture)" : "");
+  when.className = old ? "warn" : "meta";
+}
+
+// ---------- Full-size viewer for DOT cameras ----------
+// A DOT camera site has several views (cameras pointing different ways).
+// Tapping a DOT picture opens it large, with Prev / Next to step through every
+// view at that site, including the ones not shown as small pictures, and a
+// Play loop button for whichever view is showing.
+const viewer = {
+  box: document.getElementById("viewer"),
+  img: document.getElementById("v-img"),
+  when: document.getElementById("v-when"),
+  siteId: null,                                   // DOT site number
+  site: null,                                     // { name, views } from getRwisSite()
+  i: 0,                                           // which of its views is showing
+};
+viewer.resetLoop = attachLoop(document.getElementById("v-play"),
+  () => getRwisFrames(viewer.siteId, viewer.site.views[viewer.i].view),
+  (f, k, n) => {
+    viewer.img.src = f.url;
+    viewer.when.textContent = `${fmtTime(f.time.toISOString())} (${k + 1} of ${n})`;
+    viewer.when.className = "meta";
+  });
+
+function showView(k) {
+  const views = viewer.site.views, n = views.length;
+  viewer.i = (k + n) % n;                         // wrap around: after the last view comes the first
+  const v = views[viewer.i];
+  viewer.resetLoop();                             // stop the previous view's loop
+  document.getElementById("v-title").textContent = `${v.name} (${viewer.i + 1} of ${n})`;
+  document.getElementById("v-site").textContent = viewer.site.name;
+  document.getElementById("v-link").href = `${RWIS}/sites/${viewer.siteId}/cameras/${v.view}`;
+  viewer.img.alt = v.name + " webcam";
+  if (v.latest) {
+    viewer.img.src = v.latest.url;
+    showRwisTime(viewer.when, v.latest.time);
+  } else {
+    viewer.img.removeAttribute("src");
+    viewer.when.textContent = "No picture from DOT for this view right now.";
+    viewer.when.className = "meta";
+  }
+}
+async function openViewer(siteId, view) {
+  try {
+    viewer.site = await getRwisSite(siteId);      // usually already downloaded for the small pictures
+  } catch (err) {
+    return;                                       // DOT is unreachable; the small picture says so
+  }
+  viewer.siteId = siteId;
+  showView(Math.max(0, viewer.site.views.findIndex(v => v.view === view)));
+  viewer.box.showModal();                         // open on top of the page
+}
+document.getElementById("v-prev").onclick = () => showView(viewer.i - 1);
+document.getElementById("v-next").onclick = () => showView(viewer.i + 1);
+viewer.img.onclick = () => showView(viewer.i + 1);               // tap the picture = next view
+document.getElementById("v-close").onclick = () => viewer.box.close();
+viewer.box.addEventListener("close", () => viewer.resetLoop());  // closing stops the loop
+// Tapping the dark area around the box closes it. (The Esc key closes it on its own.)
+viewer.box.addEventListener("click", ev => { if (ev.target === viewer.box) viewer.box.close(); });
+document.addEventListener("keydown", ev => {
+  if (!viewer.box.open) return;
+  if (ev.key === "ArrowLeft") showView(viewer.i - 1);
+  if (ev.key === "ArrowRight") showView(viewer.i + 1);
+});
+
 // One webcam: picture, name, time, and buttons/links under it.
 function buildCamFigure(cam) {
   const fig = el("figure", "cam");
@@ -1382,58 +1648,45 @@ function buildCamFigure(cam) {
   fig.appendChild(cap);
 
   const setImage = url => { img.src = url; link.href = url; };
-
-  if (cam.type === "511") {
-    // "?t=" plus the current time makes the browser fetch a fresh picture, not a saved copy.
-    setImage(`https://511.alaska.gov/map/Cctv/${cam.id}?t=${Date.now()}`);
-    when.textContent = "Time is printed on the picture.";
-    controls.appendChild(extLink("Alaska 511 →", "https://511.alaska.gov/cctv"));
-    return fig;
-  }
-
-  // CNFAIC camera
-  showLatestCnfaic(cam, setImage, when);
   const btn = el("button", null, "Play loop");
   btn.type = "button";
   controls.appendChild(btn);
-  controls.appendChild(extLink("CNFAIC →", `${CNFAIC_WX}wx_site.php?site=${cam.page}`));
+  // What the loop shows for each picture: the picture, its time, and "(3 of 12)"
+  const showFrame = (f, k, n) => {
+    setImage(f.url);
+    when.textContent = `${fmtTime(f.time.toISOString())} (${k + 1} of ${n})`;
+    when.className = "meta";
+  };
 
-  // Loop of the last 6 hours (up to 12 pictures). These variables are remembered
-  // between button presses (a "closure"), like a Static variable in a CRBasic Sub.
-  let frames = null, timer = null, i = 0, hold = 0;
-  const show = k => {
-    setImage(frames[k].url);
-    when.textContent = `${fmtTime(frames[k].time.toISOString())} (${k + 1} of ${frames.length})`;
-  };
-  const stop = () => {
-    clearInterval(timer); camTimers.delete(timer); timer = null;
-    btn.textContent = "Play loop";
-    show(frames.length - 1);                       // back to the newest picture
-  };
-  btn.onclick = async () => {
-    if (timer) { stop(); return; }
-    if (!frames) {
-      btn.disabled = true; btn.textContent = "Loading…";
-      const found = await Promise.all(recentSlots(12).map(slot => findCnfaicFrame(cam, slot)));
-      frames = found.filter(Boolean).reverse();    // drop the misses, put oldest first
-      btn.disabled = false;
-      if (frames.length < 2) {
-        frames = null;
-        btn.textContent = "No recent pictures";
-        btn.disabled = true;
-        return;
-      }
-    }
-    i = 0; hold = 0; show(0);
-    timer = setInterval(() => {
-      if (i === frames.length - 1 && hold < 3) { hold++; return; }   // linger on the newest
-      hold = 0;
-      i = (i + 1) % frames.length;
-      show(i);
-    }, 600);
-    camTimers.add(timer);
-    btn.textContent = "Stop";
-  };
+  if (cam.type === "dot") {
+    const all = el("button", null, "All views");
+    all.type = "button";
+    controls.appendChild(all);
+    controls.appendChild(extLink("DOT road weather →", `${RWIS}/sites/${cam.site}/cameras/${cam.view}`));
+    // Open the step-through viewer instead of a new tab
+    link.onclick = ev => { ev.preventDefault(); openViewer(cam.site, cam.view); };
+    all.onclick = () => openViewer(cam.site, cam.view);
+    getRwisSite(cam.site).then(site => {
+      all.textContent = `All ${site.views.length} views`;
+      const v = site.views.find(x => x.view === cam.view);
+      if (!v || !v.latest) { when.textContent = "No picture from DOT right now."; return; }
+      setImage(v.latest.url);
+      showRwisTime(when, v.latest.time);
+    }).catch(() => {
+      when.textContent = "Couldn't reach DOT road weather.";
+      when.className = "warn";
+    });
+    attachLoop(btn, () => getRwisFrames(cam.site, cam.view), showFrame);
+    return fig;
+  }
+
+  // CNFAIC camera: newest picture now; the loop is the last 6 hours (up to 12 pictures)
+  showLatestCnfaic(cam, setImage, when);
+  controls.appendChild(extLink("CNFAIC →", `${CNFAIC_WX}wx_site.php?site=${cam.page}`));
+  attachLoop(btn, async () => {
+    const found = await Promise.all(recentSlots(12).map(slot => findCnfaicFrame(cam, slot)));
+    return found.filter(Boolean).reverse();       // drop the misses, put oldest first
+  }, showFrame);
   return fig;
 }
 
@@ -1460,6 +1713,10 @@ function buildCamSection(zone) {
 // metric units (°C, km/h), so we convert them. NWS quality control sometimes
 // blanks a reading it doesn't trust; those show as "—".
 // Not in the NWS feed (as of Nov 2026): Peak 3 and Alyeska Summit.
+//
+// Each zone shows: a table (latest reading + last 24 hours), then, for one
+// station at a time, a week of graphs and a wind rose, like the CNFAIC station
+// pages (e.g. https://www.cnfaic.org/wx/wx_site.php?site=sunburst).
 // =====================================================================
 const COMPASS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
 // Wind direction in degrees -> compass point. 0 = N, 45 = NE ... "% 8" wraps 360 back to N.
@@ -1476,9 +1733,11 @@ function obsValue(m, want) {
   return m.value;
 }
 
-// The last 24 hours of readings from one station, newest first.
+const STATION_DAYS = 7;       // NWS keeps about a week of readings, so that's what we graph
+
+// The last week of readings from one station, newest first.
 async function getStationObs(id) {
-  const since = new Date(Date.now() - 24 * HOUR).toISOString();
+  const since = new Date(Date.now() - STATION_DAYS * 24 * HOUR).toISOString();
   const r = await fetch(`https://api.weather.gov/stations/${id}/observations?start=${encodeURIComponent(since)}`);
   if (!r.ok) throw new Error("NWS answered " + r.status);
   const json = await r.json();
@@ -1489,7 +1748,8 @@ async function getStationObs(id) {
       temp: obsValue(p.temperature, "F"),
       wind: obsValue(p.windSpeed, "mph"),
       gust: obsValue(p.windGust, "mph"),
-      dir: p.windDirection ? p.windDirection.value : null,
+      dir: p.windDirection ? p.windDirection.value : null,               // degrees, wind blowing FROM
+      rh: p.relativeHumidity ? p.relativeHumidity.value : null,          // percent
     };
   }).sort((a, b) => b.t - a.t);
 }
@@ -1561,12 +1821,240 @@ async function fillStations(zone, box) {
   ["Station", "Temp, °F", "Wind, mph", "As of"].forEach(h => head.appendChild(el("th", null, h)));
   table.appendChild(el("thead")).appendChild(head);
   const body = el("tbody");
-  results.forEach(({ st, obs }) => body.appendChild(buildStationRow(st, obs)));
+  // The table only uses the last 24 hours. "obs &&" keeps a failed station as null.
+  const dayAgo = Date.now() - 24 * HOUR;
+  results.forEach(({ st, obs }) => body.appendChild(buildStationRow(st, obs && obs.filter(o => o.t >= dayAgo))));
   table.appendChild(body);
   const wrap = el("div", "table-wrap");
   wrap.appendChild(table);
+  const detail = buildStationDetail(results);
   box.replaceChildren(wrap, el("div", "meta",
-    "Big number = latest reading; small line = last 24 hours. Tap a station for its full history."));
+    "Big number = latest reading; small line = last 24 hours. Tap a station name for its NWS history page."),
+    detail.box);
+  detail.draw();                                   // draw now that the charts know their width
+  chartDrawers.push(detail.draw);                  // and again if the window changes size
+}
+
+// ---------- A week of graphs and a wind rose, one station at a time ----------
+
+// The charts use "Alaska clock time stored as if it were UTC" (the same trick as
+// the SNOTEL charts), so midnight lines and day names fall on Alaska days.
+// akClock() turns a real time into that form. Intl.DateTimeFormat is the
+// browser's built-in time-zone converter; it knows when Alaska changes clocks.
+const akFormat = new Intl.DateTimeFormat("en-US", { timeZone: "America/Anchorage", hourCycle: "h23",
+  year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric" });
+function akClock(ms) {
+  // formatToParts() gives pieces like { type: "hour", value: "17" }. Object.fromEntries()
+  // turns that list into { year: "2026", month: "11", day: "27", hour: "17", ... }.
+  // The "+" in front of p.year turns the text "2026" into the number 2026.
+  const p = Object.fromEntries(akFormat.formatToParts(new Date(ms)).map(x => [x.type, x.value]));
+  return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute);
+}
+
+// The station buttons and graphs under the table. Returns the part to put on
+// the page (box) and a draw() to call once it's there: a chart needs to be on
+// the page to know how wide it can be.
+function buildStationDetail(results) {
+  const ok = results.filter(r => r.obs && r.obs.length);
+  const box = el("div");
+  if (ok.length === 0) return { box, draw: () => {} };
+  const picker = el("div", "seg"), body = el("div");
+  if (ok.length > 1) box.appendChild(picker);     // no buttons needed for a single station
+  box.appendChild(body);
+  // Start on the highest station (last in the list): ridgetop wind matters most for wind loading.
+  const view = { current: ok[ok.length - 1], roseHours: 24 };
+  const buttons = ok.map(r => {
+    const b = el("button", null, r.st.name);
+    b.type = "button";
+    b.onclick = () => { view.current = r; draw(); };
+    picker.appendChild(b);
+    return b;
+  });
+  view.setRoseHours = h => { view.roseHours = h; draw(); };
+  // "aria-pressed" marks the chosen button, for the styling and for screen readers
+  function draw() {
+    buttons.forEach((b, i) => b.setAttribute("aria-pressed", ok[i] === view.current));
+    drawStationGraphs(body, view.current, view);
+  }
+  return { box, draw };
+}
+
+// One station's week: temperature, humidity, wind and wind direction charts,
+// with the wind rose beside them on a wide screen (below them on a phone).
+function drawStationGraphs(body, result, view) {
+  const { st, obs } = result;                     // "destructuring": pull st and obs out of result
+  body.replaceChildren();
+  const t1 = akClock(Date.now()), t0 = t1 - STATION_DAYS * DAY;
+  // The readings of one measurement, oldest first, in Alaska clock time.
+  // "keep" is an optional extra test a reading has to pass.
+  const pts = (key, keep = () => true) => obs
+    .filter(o => o[key] !== null && keep(o))
+    .map(o => ({ t: akClock(o.t), v: o[key] }))
+    .reverse();
+
+  const layout = el("div", "station-layout");
+  const charts = el("div"), roseCol = el("div", "rose-col");
+  layout.append(charts, roseCol);
+  body.appendChild(layout);
+  const addChart = (title, series, opts, legend) => {
+    const wrap = el("div", "chart");
+    wrap.appendChild(el("div", "chart-title", title));
+    if (legend) wrap.appendChild(legend);
+    const plot = el("div", "plot");
+    wrap.appendChild(plot);
+    charts.appendChild(wrap);
+    drawLineChart(plot, series, { title, t0, t1, ...opts });   // "...opts" adds the extra settings
+  };
+
+  addChart("Air temperature (°F)", [{ name: "Temperature", cls: "s1", pts: pts("temp") }],
+           { unit: "°F", minSpan: 20, ref: 32, refLabel: "freezing" });
+  addChart("Relative humidity (%)", [{ name: "Humidity", cls: "s1", pts: pts("rh") }],
+           { unit: "%", range: [0, 100], ticks: [0, 50, 100], height: 110 });
+  // Two lines on one chart (same unit, mph), so it gets a legend
+  const key = (cls, text) => { const sp = el("span"); sp.append(el("span", "key " + cls), text); return sp; };
+  const legend = el("div", "chart-legend");
+  legend.append(key("s1", "Wind speed"), key("s2", "Gust"));
+  addChart("Wind (mph)", [{ name: "Speed", cls: "s1", pts: pts("wind") }, { name: "Gust", cls: "s2", pts: pts("gust") }],
+           { unit: "mph", minSpan: 20 }, legend);
+  // Direction means nothing when it's calm, so leave those readings out
+  const DIR_TICKS = { 0: "N", 90: "E", 180: "S", 270: "W", 360: "N" };
+  addChart("Wind direction (blowing from)",
+           [{ name: "From", cls: "s1", pts: pts("dir", o => !(o.wind !== null && o.wind < 1)) }],
+           { unit: "dir", range: [0, 360], ticks: [0, 90, 180, 270, 360], tickLabel: v => DIR_TICKS[v],
+             dots: true, height: 120 });
+
+  // The wind rose, with buttons for how far back it looks
+  roseCol.appendChild(el("div", "chart-title", "Wind rose"));
+  const seg = el("div", "seg");
+  [[24, "24 hours"], [STATION_DAYS * 24, `${STATION_DAYS} days`]].forEach(([h, text]) => {
+    const b = el("button", null, text);
+    b.type = "button";
+    b.setAttribute("aria-pressed", view.roseHours === h);
+    b.onclick = () => view.setRoseHours(h);
+    seg.appendChild(b);
+  });
+  roseCol.appendChild(seg);
+  const rose = el("div", "plot rose");
+  roseCol.appendChild(rose);
+  drawWindRose(rose, obs, view.roseHours);
+
+  body.appendChild(el("div", "meta",
+    `${st.name}, ${commas(st.elev)} ft. Past ${STATION_DAYS} days, Alaska time. Breaks in a line = no reading. ` +
+    "Point at or tap a chart or the wind rose to read values."));
+}
+
+// Wind speed groups for the wind rose, the same as CNFAIC's (mph)
+const ROSE_BINS = [
+  { lo: 0,  label: "0–16 mph" },
+  { lo: 16, label: "16–25 mph" },
+  { lo: 25, label: "25–38 mph" },
+  { lo: 38, label: "38+ mph" },
+];
+// 16 compass points, one every 22.5 degrees, starting at north
+const ROSE_DIRS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE",
+                   "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
+
+// A wind rose: for each of 16 directions, a wedge whose length is the share of
+// readings with wind blowing FROM that direction. Each wedge is split by speed:
+// light wind in the middle, strong wind at the outer end.
+function drawWindRose(box, obs, hours) {
+  const since = Date.now() - hours * HOUR;
+  // counts[direction][speed group] = number of readings. Like a 2-D array in CRBasic.
+  const counts = ROSE_DIRS.map(() => ROSE_BINS.map(() => 0));
+  let calm = 0, total = 0;
+  for (const o of obs) {
+    if (o.t < since || o.wind === null) continue;  // "continue" = skip to the next reading
+    if (o.wind < 1) { calm++; total++; continue; } // under 1 mph = calm, no direction
+    if (o.dir === null) continue;                  // wind but no direction: leave it out
+    const d = Math.round(o.dir / 22.5) % 16;       // 0 = N, 1 = NNE ... 15 = NNW (360° wraps to N)
+    let b = 0;
+    ROSE_BINS.forEach((bin, k) => { if (o.wind >= bin.lo) b = k; });   // fastest group it reaches
+    counts[d][b]++; total++;
+  }
+  if (total === 0) { box.replaceChildren(el("div", "meta", "No wind readings in this period.")); return; }
+  const pct = n => n / total * 100;
+  // .reduce() adds up a list: [2, 3, 1] -> 6
+  const sums = counts.map(c => pct(c.reduce((a, b) => a + b, 0)));   // % for each direction
+  const ticks = niceTicks(0, Math.max(...sums, 1), 3);              // rings, e.g. 0, 10, 20, 30 %
+  const outer = ticks[ticks.length - 1];
+
+  const S = Math.min(box.clientWidth || 280, 300);   // a square, at most 300 px
+  const c = S / 2, R = S / 2 - 22;                   // center; radius (leaves room for N, E, S, W)
+  const r1 = n => n.toFixed(1);
+  // The point at compass angle "deg" (0 = north, clockwise) and distance r from the center
+  const at = (deg, r) => {
+    const a = deg * Math.PI / 180;
+    return [c + r * Math.sin(a), c - r * Math.cos(a)];
+  };
+  // A wedge from distance r0 out to r, between compass angles a0 and a1.
+  // In SVG paths, "A" draws an arc (part of a circle) and "Z" closes the shape.
+  const wedge = (r0, r, a0, a1, attrs) => {
+    const [x1, y1] = at(a0, r), [x2, y2] = at(a1, r);
+    let d = `M${r1(x1)},${r1(y1)}A${r1(r)},${r1(r)} 0 0 1 ${r1(x2)},${r1(y2)}`;
+    if (r0 > 0) {
+      const [x3, y3] = at(a1, r0), [x4, y4] = at(a0, r0);
+      d += `L${r1(x3)},${r1(y3)}A${r1(r0)},${r1(r0)} 0 0 0 ${r1(x4)},${r1(y4)}Z`;
+    } else {
+      d += `L${r1(c)},${r1(c)}Z`;
+    }
+    return `<path ${attrs} d="${d}"/>`;
+  };
+
+  let svg = "";
+  for (const v of ticks.slice(1)) svg += `<circle class="grid" cx="${c}" cy="${c}" r="${r1(v / outer * R)}" fill="none"/>`;
+  // Each direction's speed groups, stacked outward from the center
+  counts.forEach((cnt, d) => {
+    let r0 = 0;
+    cnt.forEach((n, b) => {
+      if (n === 0) return;
+      const r = r0 + pct(n) / outer * R;
+      svg += wedge(r0, r, d * 22.5 - 10, d * 22.5 + 10, `class="wedge b${b + 1}"`);
+      r0 = r;
+    });
+  });
+  // Ring labels (10%, 20% ...) along the line between E and ESE
+  for (const v of ticks.slice(1)) {
+    const [tx, ty] = at(101.25, v / outer * R);
+    svg += `<text class="halo" x="${r1(tx)}" y="${r1(ty + 4)}" text-anchor="middle">${v}%</text>`;
+  }
+  ["N", "E", "S", "W"].forEach((t, k) => {
+    const [tx, ty] = at(k * 90, R + 12);
+    svg += `<text class="end" x="${r1(tx)}" y="${r1(ty + 4)}" text-anchor="middle">${t}</text>`;
+  });
+  // Invisible full-length wedges on top that catch the mouse or finger
+  ROSE_DIRS.forEach((name, d) => { svg += wedge(0, R, d * 22.5 - 11.25, d * 22.5 + 11.25, `class="hit" data-d="${d}"`); });
+
+  const legend = ROSE_BINS.map((bin, b) => `<span><span class="swatch b${b + 1}"></span>${bin.label}</span>`).join("") +
+                 `<span>Calm: ${Math.round(pct(calm))}%</span>`;
+  box.innerHTML = `<svg width="${S}" height="${S}" viewBox="0 0 ${S} ${S}" role="img" ` +
+                  `aria-label="Wind rose, last ${hours} hours">${svg}</svg>` +
+                  `<div class="rose-legend">${legend}</div>` +
+                  `<div class="meta">${total} hourly readings. Longer wedge = wind from that direction more often.</div>` +
+                  `<div class="tip" hidden></div>`;
+
+  // Tooltip: the direction under the pointer and its share in each speed group
+  const svgEl = box.querySelector("svg"), tip = box.querySelector(".tip");
+  const hits = svgEl.querySelectorAll(".hit");
+  const hide = () => { tip.hidden = true; hits.forEach(h => h.classList.remove("on")); };
+  const show = ev => {
+    const h = ev.target.closest(".hit");
+    if (!h) { hide(); return; }
+    const d = Number(h.dataset.d);                 // the data-d="..." number on the wedge
+    hits.forEach(x => x.classList.toggle("on", x === h));
+    const rows = counts[d].map((n, b) => n === 0 ? "" :
+      `<div><span class="swatch b${b + 1}"></span>${ROSE_BINS[b].label}: <b>${Math.round(pct(n))}%</b></div>`).join("");
+    tip.innerHTML = `<div class="meta">From ${ROSE_DIRS[d]}: ${Math.round(sums[d])}% of readings</div>` + rows;
+    tip.hidden = false;
+    const bx = box.getBoundingClientRect();        // keep the box inside the rose's area
+    let left = ev.clientX - bx.left + 12;
+    if (left + tip.offsetWidth > bx.width) left = Math.max(0, ev.clientX - bx.left - 12 - tip.offsetWidth);
+    tip.style.left = left + "px";
+    tip.style.top = Math.max(0, ev.clientY - bx.top - tip.offsetHeight - 8) + "px";
+  };
+  svgEl.addEventListener("pointermove", show);
+  svgEl.addEventListener("pointerdown", show);
+  svgEl.addEventListener("pointerleave", ev => { if (ev.pointerType === "mouse") hide(); });
+  box.hideTip = hide;
 }
 
 // =====================================================================
@@ -1588,7 +2076,7 @@ const AWDB = "https://wcc.sc.egov.usda.gov/awdbRestApi/services/v1/data";
 const SNOTEL_DAYS = 7;
 const DAY = 24 * HOUR;
 const DAY_NAMES = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-const snotelCharts = [];     // one "redraw" function per chart, used when the window changes size
+const chartDrawers = [];     // one "redraw" function per chart (SNOTEL and stations), used when the window changes size
 
 // A time (stored as-if-UTC) -> "2026-11-20 18:00", the format the AWDB service wants.
 // toISOString() gives "2026-11-20T18:00:00.000Z"; we keep the date and the hh:mm.
@@ -1692,7 +2180,10 @@ function nearest(pts, t) {
   return best;
 }
 
-const fmtVal = (v, unit) => Math.round(v) + (unit === "°F" ? "°F" : " in");
+// A chart value as text: 31 -> "31 in", "31°F", "31%" or "31 mph".
+// Wind direction (unit "dir") shows as a compass point, e.g. 135 -> "SE".
+const UNIT_TEXT = { "in": " in", "°F": "°F", "%": "%", "mph": " mph" };
+const fmtVal = (v, unit) => unit === "dir" ? toCompass(v) : Math.round(v) + (UNIT_TEXT[unit] || "");
 
 // Draw one line chart into "box" as SVG ("scalable vector graphics", the web's
 // built-in drawing format: lines, circles and text placed by x/y position).
@@ -1700,10 +2191,16 @@ const fmtVal = (v, unit) => Math.round(v) + (unit === "°F" ? "°F" : " in");
 // changes size.
 //   series: [ { name, cls: "s1" or "s2", pts: [ {t, v}, ... ] } ]
 //   opts:   { title, unit, t0, t1 (start and end time), ref (optional reference value) }
+//   Optional extras (used by the weather station graphs):
+//     height    = chart height in pixels (150 if not given)
+//     range     = [bottom, top] to fix the side scale, e.g. [0, 100] for humidity
+//     ticks     = the values to mark on the side, e.g. [0, 90, 180, 270, 360]
+//     tickLabel = turns a tick value into text, e.g. 90 -> "E"
+//     dots      = true to draw a dot per reading instead of a line (wind direction)
 // Note: everything put into the SVG text is either a number or a name from WX_ZONES,
 // never text from the internet, so it is safe to build it as text.
 function drawLineChart(box, series, opts) {
-  const W = box.clientWidth || 300, H = 150;      // size in screen pixels
+  const W = box.clientWidth || 300, H = opts.height || 150;   // size in screen pixels
   const m = { l: 30, r: 44, t: 8, b: 18 };        // margins: room for the labels
   const values = series.flatMap(s => s.pts.map(p => p.v));
   if (values.length === 0) {
@@ -1717,13 +2214,16 @@ function drawLineChart(box, series, opts) {
   if (showRef) { lo = Math.min(lo, opts.ref); hi = Math.max(hi, opts.ref); }
   // Show at least "minSpan" from bottom to top, so 1-inch sensor jitter on a
   // steady snowpack doesn't look like big swings.
-  if (hi - lo < opts.minSpan) {
+  if (hi - lo < (opts.minSpan || 0)) {
     const mid = (hi + lo) / 2;
     lo = mid - opts.minSpan / 2; hi = mid + opts.minSpan / 2;
     if (Math.min(...values) >= 0 && lo < 0) { hi -= lo; lo = 0; }   // slide up rather than go below 0
   }
-  const ticks = niceTicks(lo, hi, 4);
-  const yMin = ticks[0], yMax = ticks[ticks.length - 1];
+  // A fixed range (humidity 0 to 100, direction 0 to 360) wins over all of that
+  const ticks = opts.ticks || niceTicks(lo, hi, 4);
+  const yMin = opts.range ? opts.range[0] : ticks[0];
+  const yMax = opts.range ? opts.range[1] : ticks[ticks.length - 1];
+  const tickText = v => opts.tickLabel ? opts.tickLabel(v) : v;
 
   // Scale functions: a time or a value -> a pixel position (like a linear
   // multiplier and offset in CRBasic, worked out from the chart size).
@@ -1735,7 +2235,7 @@ function drawLineChart(box, series, opts) {
   // Faint horizontal grid lines with their values on the left
   for (const v of ticks) {
     svg += `<line class="grid" x1="${m.l}" x2="${W - m.r}" y1="${r1(y(v))}" y2="${r1(y(v))}"/>` +
-           `<text x="${m.l - 4}" y="${r1(y(v) + 3.5)}" text-anchor="end">${v}</text>`;
+           `<text x="${m.l - 4}" y="${r1(y(v) + 3.5)}" text-anchor="end">${tickText(v)}</text>`;
   }
   // A faint line at each midnight, and the day name centered under each day
   for (let d = Math.floor(opts.t0 / DAY) * DAY; d < opts.t1; d += DAY) {
@@ -1752,7 +2252,13 @@ function drawLineChart(box, series, opts) {
   }
   // The data lines. "M" = move the pen, "L" = draw a line to. We lift the pen
   // (start a new "M") when more than 3 hours are missing, so gaps show as gaps.
+  // With opts.dots, each reading is a small dot instead (wind direction jumps
+  // between N and 359°, so a line would zigzag across the whole chart).
   for (const s of series) {
+    if (opts.dots) {
+      for (const p of s.pts) svg += `<circle class="pt ${s.cls}" r="2.5" cx="${r1(x(p.t))}" cy="${r1(y(p.v))}"/>`;
+      continue;                                   // "continue" = skip to the next series
+    }
     let d = "", prev = null;
     for (const p of s.pts) {
       d += (prev && p.t - prev.t <= 3 * HOUR ? "L" : "M") + r1(x(p.t)) + "," + r1(y(p.v));
@@ -1800,7 +2306,8 @@ function drawLineChart(box, series, opts) {
       dots[i].setAttribute("cx", r1(x(p.t))); dots[i].setAttribute("cy", r1(y(p.v)));
       dots[i].setAttribute("visibility", "visible");
       if (shownT === null) shownT = p.t;
-      rows.push(`<div><span class="key ${s.cls}"></span>${s.name}: <b>${fmtVal(p.v, opts.unit)}</b></div>`);
+      const text = opts.unit === "dir" ? `${toCompass(p.v)} (${Math.round(p.v)}°)` : fmtVal(p.v, opts.unit);
+      rows.push(`<div><span class="key ${s.cls}"></span>${s.name}: <b>${text}</b></div>`);
     });
     if (rows.length === 0) { hide(); return; }
     cross.setAttribute("x1", r1(x(shownT))); cross.setAttribute("x2", r1(x(shownT)));
@@ -1832,7 +2339,7 @@ window.addEventListener("resize", () => {
   resizeTimer = setTimeout(() => {
     if (window.innerWidth === lastWidth) return;  // phones fire "resize" when scrolling too
     lastWidth = window.innerWidth;
-    snotelCharts.forEach(draw => draw());
+    chartDrawers.forEach(draw => draw());
   }, 200);
 });
 
@@ -1887,7 +2394,7 @@ function buildSnotelSection(zone, snotel, box) {
     box.appendChild(wrap);
     const draw = () => drawLineChart(plot, seriesFor(c.code), { ...c, t0: snotel.start, t1: snotel.end });
     draw();
-    snotelCharts.push(draw);
+    chartDrawers.push(draw);
   }
 }
 
@@ -1901,25 +2408,31 @@ async function fillSnotel(boxes) {
   }
 }
 
-// Build one panel per weather zone. Each panel has, top to bottom:
-//   NWS mountain forecast (filled in when the AVG arrives), weather stations,
-//   webcams, and SNOTEL graphs (filled in when the NRCS data arrives).
+// Build one panel per weather zone. Each panel has, top to bottom (Paul's order):
+//   webcams, NWS mountain forecast (filled in when the AVG arrives), weather
+//   stations (table, week of graphs, wind rose), and SNOTEL graphs (filled in
+//   when the NRCS data arrives).
 async function loadZoneWeather(avgRequest) {
   const box = document.getElementById("zone-wx");
   camTimers.forEach(t => clearInterval(t));        // stop any loops from before a Refresh
   camTimers.clear();
-  snotelCharts.length = 0;                         // forget the charts from before a Refresh
+  rwisSites.clear();                               // get fresh DOT camera lists
+  chartDrawers.length = 0;                         // forget the charts from before a Refresh
   box.replaceChildren();
   const avgBoxes = [], snotelBoxes = [];
   for (const zone of WX_ZONES) {
     const p = el("div", "panel");
     p.appendChild(el("h3", null, zone.label));
 
+    p.appendChild(buildCamSection(zone));          // 1. webcams
+
+    const fc = el("div", "zone-part");             // 2. NWS mountain forecast
     const avgBox = el("div");
     avgBox.appendChild(el("div", "meta", "Loading the NWS mountain forecast…"));
-    p.appendChild(avgBox);
+    fc.appendChild(avgBox);
+    p.appendChild(fc);
 
-    const wx = el("div", "zone-part");
+    const wx = el("div", "zone-part");             // 3. weather stations
     wx.appendChild(el("p", "label", "Weather stations"));
     const wxBox = el("div");
     wxBox.appendChild(el("div", "meta", "Loading station readings…"));
@@ -1927,9 +2440,7 @@ async function loadZoneWeather(avgRequest) {
     p.appendChild(wx);
     fillStations(zone, wxBox);                     // runs in the background
 
-    p.appendChild(buildCamSection(zone));
-
-    const sno = el("div", "zone-part");
+    const sno = el("div", "zone-part");            // 4. SNOTEL
     sno.appendChild(el("p", "label", `SNOTEL, past ${SNOTEL_DAYS} days`));
     const snotelBox = el("div");
     snotelBox.appendChild(el("div", "meta", "Loading SNOTEL data…"));
