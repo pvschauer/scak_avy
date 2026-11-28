@@ -37,8 +37,7 @@
     of Washington upper-air maps.
     Webcams: CNFAIC (https://www.cnfaic.org/weather/), Alaska DOT&PF road weather
     cameras (https://roadweather.alaska.gov), Alyeska Resort (https://www.alyeskaresort.com/webcams/)
-    and Borealis Broadband's Arctic Valley camera, shown in Windy.com's free loop player
-    (https://api.windy.com/webcams/terms).
+    and Borealis Broadband's Arctic Valley camera (with a link to its loop on Windy.com).
     Stations not in the NWS feed (Peak 3 from CNFAIC, and Alyeska's Summit, Max's and
       Mid from https://wxstns.net/wxstns/aknet/ALYESKA.html) are copied into
       data/stations.json by the same free GitHub job as the observations below.
@@ -246,10 +245,6 @@
   .cam { margin: 0; min-width: 0; }
   /* Same shape for every picture; "contain" shows the whole picture with black bars, no cropping */
   .cam img { aspect-ratio: 16 / 9; object-fit: contain; }
-  /* Windy's loop player is a small web page inside ours (an "iframe"). On a phone it
-     takes both columns so its buttons aren't too small. */
-  @media (max-width: 640px) { .cam.wide { grid-column: span 2; } }
-  .cam iframe { display: block; width: 100%; aspect-ratio: 16 / 9; border: 0; background: #000; }
   .cam figcaption { font-size: 0.82rem; margin-top: 4px; }
   .cam .controls { margin: 4px 0 0; }
   /* Full-size webcam viewer (a "dialog": a box that opens on top of the page) */
@@ -520,7 +515,7 @@
     <a href="https://hpavalanche.org" target="_blank" rel="noopener">Hatcher Pass Avalanche Center (HPAC)</a>
     through the avalanche.org public API. Weather comes from NWS Anchorage, NOAA (NESDIS and the Ocean Prediction Center)
     and the University of Washington, and station readings from NWS, CNFAIC and Alyeska Resort. Webcams come from CNFAIC,
-    Alaska DOT&amp;PF road weather, Alyeska Resort and Borealis Broadband (through Windy.com). Snow data comes from
+    Alaska DOT&amp;PF road weather, Alyeska Resort and Borealis Broadband. Snow data comes from
     USDA NRCS SNOTEL. Observations are sent in by the public and
     the avalanche centers' staff through avalanche.org; they have not all been checked. This page is a summary. Always read the full
     forecast before you go.
@@ -580,12 +575,12 @@ const ZONES = [
 //     site    = DOT's road weather site number, as in https://roadweather.alaska.gov/sites/<site>/cameras
 //     view    = which camera view at that site (0, 1, 2, ...), as in .../cameras/<view>
 //     DOT keeps about 24 hours of pictures for each view, so these get a loop too.
-//   type "img": any other webcam that is just one picture at a fixed address (Alyeska's).
-//     url = the picture; page = the page it comes from. No history, so no loop.
-//   type "windy": a webcam that Windy.com saves pictures from. Windy's free loop
-//     player is shown (it has its own Play button and starts stopped).
-//     windyId = the number in the webcam's Windy address, windy.com/webcams/<windyId>
-//     page    = the camera owner's own page for it
+//   type "img": any other webcam that is just one picture at a fixed address
+//     (Alyeska's, Borealis Broadband's Arctic Valley camera). No history here, so no loop.
+//     url    = the picture
+//     page   = the page it comes from; source = that site's name, for its link
+//     when   = (optional) what to say about the picture's time
+//     loop   = (optional) a page somewhere else with a loop of this camera, as [text, address]
 // camLinks = (optional) extra webcam links shown under a zone's webcams, as [text, address].
 //
 // snotel = the NRCS SNOTEL stations graphed for each zone (up to 2 per zone).
@@ -629,9 +624,13 @@ const WX_ZONES = [
       { type: "cnfaic", id: "p3east",   page: "peak3",    minutes: [0],     name: "Peak 3, east" },
       { type: "cnfaic", id: "p3south",  page: "peak3",    minutes: [0],     name: "Peak 3, south" },
       // Borealis Broadband's camera at the Arctic Valley ski area (T-bar and Chair 2).
-      // Windy lists it as "Anchorage > North-east".
-      { type: "windy", windyId: "1668451794", name: "Arctic Valley ski area",
-        page: "https://www.borealisbroadband.net/cams/arcticvalleycam/" },
+      // "MEGA" = their 1280 x 960 picture. Windy.com saves its pictures, so the loop
+      // link goes there (Windy lists it as "Anchorage > North-east").
+      { type: "img", url: "https://staticcams.borealisbroadband.net/ArcticValleyCam/MEGA",
+        name: "Arctic Valley ski area", source: "Borealis Broadband",
+        page: "https://www.borealisbroadband.net/cams/arcticvalleycam/",
+        when: "Newest picture. Its date and time are printed across the top.",
+        loop: ["24-hour loop on Windy", "https://www.windy.com/webcams/1668451794"] },
     ],
     snotel: [
       { triplet: "1070:AK:SNTL", name: "Anchorage Hillside", elev: 1910 },
@@ -1930,31 +1929,6 @@ document.addEventListener("keydown", ev => {
 
 // One webcam: picture, name, time, and buttons/links under it.
 function buildCamFigure(cam) {
-  // Windy's loop player (free, no key needed). Windy's terms ask for the
-  // "Webcams provided by windy.com" line: https://api.windy.com/webcams/terms
-  if (cam.type === "windy") {
-    const fig = el("figure", "cam wide");
-    const frame = el("iframe");
-    frame.src = `https://webcams.windy.com/webcams/public/embed/player/${cam.windyId}/day`;
-    frame.title = cam.name + " webcam loop (Windy.com)";
-    frame.loading = "lazy";                        // load only when scrolled near
-    frame.allow = "fullscreen";                    // so its full-screen button works
-    fig.appendChild(frame);
-    const cap = el("figcaption");
-    cap.appendChild(el("b", null, cam.name));
-    cap.appendChild(el("div", "meta",
-      "Press \u25B6 on the picture to play the last 24 hours. Windy's free player may show an ad."));
-    const controls = el("div", "controls");
-    controls.appendChild(extLink("Camera page →", cam.page));
-    controls.append(" · Webcams provided by ");
-    controls.appendChild(extLink("windy.com", "https://www.windy.com/"));
-    controls.append(" — ");
-    controls.appendChild(extLink("add a webcam", "https://www.windy.com/webcams/add"));
-    cap.appendChild(controls);
-    fig.appendChild(cap);
-    return fig;
-  }
-
   const fig = el("figure", "cam");
   const link = extLink("", "#");                  // tap the picture to open it full size
   const img = el("img", "wx-img");
@@ -1972,14 +1946,15 @@ function buildCamFigure(cam) {
 
   const setImage = url => { img.src = url; link.href = url; };
 
-  // A plain picture (Alyeska): show the newest one. "?t=" plus the time asks for a
-  // fresh copy instead of one the browser saved earlier.
+  // A plain picture (Alyeska, Arctic Valley): show the newest one. "?t=" plus the
+  // time asks for a fresh copy instead of one the browser saved earlier.
   if (cam.type === "img") {
     img.loading = "lazy";                          // download only when scrolled near
     setImage(`${cam.url}?t=${Date.now()}`);
-    when.textContent = "Newest picture (Alyeska doesn't give its time).";
+    when.textContent = cam.when || "Newest picture (Alyeska doesn't give its time).";
     img.onerror = () => { when.textContent = "Couldn't load this picture."; when.className = "warn"; };
-    controls.appendChild(extLink("Alyeska →", cam.page || "https://www.alyeskaresort.com/webcams/"));
+    controls.appendChild(extLink((cam.source || "Alyeska") + " →", cam.page || "https://www.alyeskaresort.com/webcams/"));
+    if (cam.loop) controls.appendChild(extLink(cam.loop[0] + " →", cam.loop[1]));
     return fig;
   }
 
