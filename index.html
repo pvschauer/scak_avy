@@ -207,8 +207,13 @@
   #gc-img { max-width: 1100px; }
   #ir-img { width: auto; max-width: 100%; max-height: 80vh; }
   .sat-title { font-weight: 600; font-size: 0.9rem; }
-  .ua-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
-  .ua-grid figure { margin: 0; min-width: 0; }
+  /* Upper-air maps: one under the other, highest level at the top, each centered
+     like the satellite loops (Paul, Nov 28, 2026). The maps are 1014px wide, so
+     they stop there instead of getting blurry on a wide screen. */
+  .ua-grid { display: grid; gap: 22px; }
+  .ua-grid figure { margin: 0; min-width: 0; text-align: center; }
+  .ua-grid .controls { justify-content: center; }
+  .ua-grid .wx-img { max-width: 1014px; margin: 0 auto; }
   .ua-grid figcaption { font-size: 0.85rem; color: var(--muted); margin-top: 4px; }
   .ua-grid .sat-title { color: var(--text); margin: 0; }   /* the level name above each loop */
   .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; font-size: 0.85rem; }
@@ -451,7 +456,7 @@
       </div>
     </div>
 
-    <!-- 5. Upper-air maps, top of the atmosphere down -->
+    <!-- 5. Upper-air maps, one under the other: 300 mb (highest) at the top, down to 850 mb -->
     <div class="panel">
       <h3>Upper-air maps (satellite + observations + GFS analysis)</h3>
       <div class="ua-grid" id="ua-grid"></div>
