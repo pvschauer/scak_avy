@@ -333,8 +333,12 @@
 
   /* ---------- AVALANCHE OBSERVATIONS ---------- */
   .obs-map { height: 420px; border-radius: 6px; background: var(--line); }
+  /* A link that looks like a big button (the HPAC observations link) */
+  .btn-link { display: inline-block; margin: 2px 0 8px; padding: 10px 18px; border-radius: 8px;
+              background: var(--link); color: var(--card); font-weight: 600; text-decoration: none; }
+  .btn-link:hover { opacity: 0.9; }
   /* CNFAIC's own observations page, shown inside ours (see loadObservations) */
-  .obs-frame { display: block; width: 100%; height: 80vh; min-height: 520px; max-height: 900px;
+  .obs-frame { display: block; width: 100%; height: 80vh; min-height: 520px; max-height: 900px; margin: 8px 0 4px;
                border: 1px solid var(--line); border-radius: 6px; background: #fff; }
   .obs-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 0.85rem; margin-top: 8px; }
   /* A round dot in the kind's color, with a white ring like the dots on the map */
@@ -3204,26 +3208,40 @@ async function loadObservations() {
     // HPAC's site doesn't (it sends "X-Frame-Options: SAMEORIGIN", checked Nov 28,
     // 2026), so Hatcher Pass gets a link instead.
     document.getElementById("obs-map-panel").hidden = true;   // our own map needs the copy
-    const hp = el("div");
-    hp.append("Hatcher Pass: HPAC's website doesn't allow being shown inside other pages, so open it in a new tab: ");
-    hp.appendChild(extLink("HPAC observations →", "https://hpavalanche.org/observations/#/view/observations"));
-    meta.replaceChildren(
-      el("div", null, "Chugach zones (Front Range, Turnagain and Girdwood, Summit), straight from CNFAIC's website. " +
-        "It opens on the past week. Use its Zone menu to pick a zone, and tap an observation to read it."), hp);
-    // Open it on the past week (Paul's pick). CNFAIC's page takes the dates in its
-    // address, the same way its own "Past Week" choice writes them:
-    //   #/view/observations?startDate=2026-11-20&endDate=2026-11-27
+    // Open both centers' pages on the past week (Paul's pick). Their observation pages
+    // take the dates in the address, the same way their own "Past Week" choice writes
+    // them: #/view/observations?startDate=2026-11-20&endDate=2026-11-27
     // The dates are Alaska days. "en-CA" happens to write dates as YYYY-MM-DD.
     const akDay = ms => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Anchorage" }).format(new Date(ms));
-    const cnfaicObs = "https://www.cnfaic.org/observations/#/view/observations" +
-      `?startDate=${akDay(Date.now() - 7 * 24 * HOUR)}&endDate=${akDay(Date.now())}`;
+    const pastWeek = `#/view/observations?startDate=${akDay(Date.now() - 7 * 24 * HOUR)}&endDate=${akDay(Date.now())}`;
+    const cnfaicObs = "https://www.cnfaic.org/observations/" + pastWeek;
+    const hpacObs = "https://hpavalanche.org/observations/" + pastWeek;
+
+    meta.replaceChildren(el("div", null, "Straight from the avalanche centers' own websites, opened on the past week."));
+
+    // Hatcher Pass: a big button, since HPAC's page can't be shown here
+    const hp = el("div", "panel obs-hpac");
+    hp.appendChild(el("h3", null, "Hatcher Pass (HPAC)"));
+    const btn = extLink("Open HPAC observations, past week ↗", hpacObs);
+    btn.className = "btn-link";
+    hp.appendChild(btn);
+    hp.appendChild(el("div", "meta",
+      "Opens hpavalanche.org in a new tab. HPAC's website doesn't allow being shown inside other pages, " +
+      "so it can't appear here like CNFAIC's below."));
+
+    // Chugach zones: CNFAIC's page, right here
+    const cn = el("div", "panel");
+    cn.appendChild(el("h3", null, "Chugach zones (CNFAIC): Front Range, Turnagain and Girdwood, Summit"));
+    cn.appendChild(el("div", "meta", "Use its Zone menu to pick a zone, and tap an observation to read it."));
     const frame = el("iframe", "obs-frame");
     frame.src = cnfaicObs;
     frame.title = "CNFAIC observations, past week";
     frame.loading = "lazy";                        // load only when scrolled near
+    cn.appendChild(frame);
     const open = el("div", "meta");
-    open.appendChild(extLink("Open CNFAIC observations in a new tab →", cnfaicObs));
-    zonesBox.replaceChildren(frame, open);
+    open.appendChild(extLink("Open CNFAIC observations in a new tab ↗", cnfaicObs));
+    cn.appendChild(open);
+    zonesBox.replaceChildren(hp, cn);
     return;
   }
   document.getElementById("obs-title").textContent = "Avalanche observations, past 7 days";
