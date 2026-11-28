@@ -21,7 +21,7 @@ Everything is in `index.html`. It fetches live data in your browser each time it
 - Webcams from CNFAIC and the [Alaska DOT&PF road weather site](https://roadweather.alaska.gov),
   each with a picture loop (CNFAIC: last 6 hours; DOT: last 12 hours, one picture per hour).
   Tap a DOT picture to step through every camera view at that site.
-- SNOTEL snow depth, SWE and temperature from USDA NRCS (past 7 days, hourly)
+- SNOTEL snow depth, SWE (snow water equivalent) and temperature charts from USDA NRCS (past 7 days, hourly)
 
 This page is an unofficial summary. Always read the full forecast from the avalanche
 center before you go.

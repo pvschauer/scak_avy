@@ -11,6 +11,7 @@
       3. Zone weather, one full-width card per zone (Girdwood and Turnagain Pass
          separately): webcams, NWS mountain forecast, weather stations (a week of
          graphs and a wind rose, like the CNFAIC station pages), SNOTEL graphs
+         (snow depth, SWE, air temperature)
 
   How it is built (three parts, like sections of a CRBasic program):
     1. <style>  : how things LOOK (colors, spacing). Like a display/format setting.
@@ -2166,11 +2167,15 @@ function signed(v, decimals) {
 // both. A real warm-up or cool-down sits between its neighbors, so it is kept.
 // Like a range check on a sensor in a CRBasic program, but judged against the
 // readings on either side instead of fixed limits.
-const SPIKE_LIMIT = { TOBS: 15, SNWD: 10 };   // °F for temperature, inches for snow depth
+// The first and last readings have only one neighbor, so they're dropped only
+// if they're more than TWICE the limit away from it (Tincan's newest reading
+// on Nov 27 was -34°F, right after 26°F).
+const SPIKE_LIMIT = { TOBS: 15, SNWD: 10, WTEQ: 2 };   // °F for temperature, inches for snow depth and SWE
 function dropSpikes(pts, limit) {
   return pts.filter((p, i) => {
     const before = pts[i - 1], after = pts[i + 1];
-    if (!before || !after) return true;            // first and last readings: nothing to compare
+    if (!before && !after) return true;            // a lone reading: nothing to compare
+    if (!before || !after) return Math.abs(p.v - (before || after).v) <= 2 * limit;   // first or last reading
     const up = p.v - before.v > limit && p.v - after.v > limit;
     const down = before.v - p.v > limit && after.v - p.v > limit;
     return !(up || down);                           // keep it unless it's a spike
@@ -2234,7 +2239,9 @@ function nearest(pts, t) {
 // A chart value as text: 31 -> "31 in", "31°F", "31%" or "31 mph".
 // Wind direction (unit "dir") shows as a compass point, e.g. 135 -> "SE".
 const UNIT_TEXT = { "in": " in", "°F": "°F", "%": "%", "mph": " mph" };
-const fmtVal = (v, unit) => unit === "dir" ? toCompass(v) : Math.round(v) + (UNIT_TEXT[unit] || "");
+// dp = how many decimal places to show (0 unless a chart asks for more; SWE uses 1)
+const fmtVal = (v, unit, dp = 0) => unit === "dir" ? toCompass(v)
+  : (dp ? v.toFixed(dp) : Math.round(v)) + (UNIT_TEXT[unit] || "");
 
 // Draw one line chart into "box" as SVG ("scalable vector graphics", the web's
 // built-in drawing format: lines, circles and text placed by x/y position).
@@ -2328,7 +2335,7 @@ function drawLineChart(box, series, opts) {
     const mid = (ends[0].y + ends[1].y) / 2, top = ends[0].y <= ends[1].y ? 0 : 1;
     ends[top].y = mid - 6; ends[1 - top].y = mid + 6;
   }
-  for (const e of ends) svg += `<text class="end" x="${r1(e.x + 5)}" y="${r1(e.y + 4)}">${fmtVal(e.v, opts.unit)}</text>`;
+  for (const e of ends) svg += `<text class="end" x="${r1(e.x + 5)}" y="${r1(e.y + 4)}">${fmtVal(e.v, opts.unit, opts.decimals)}</text>`;
 
   // Hover layer: a vertical line, a dot per series, and an invisible rectangle
   // that catches the mouse or finger.
@@ -2358,7 +2365,7 @@ function drawLineChart(box, series, opts) {
       dots[i].setAttribute("cx", r1(x(p.t))); dots[i].setAttribute("cy", r1(y(p.v)));
       dots[i].setAttribute("visibility", "visible");
       if (shownT === null) shownT = p.t;
-      const text = opts.unit === "dir" ? `${toCompass(p.v)} (${Math.round(p.v)}°)` : fmtVal(p.v, opts.unit);
+      const text = opts.unit === "dir" ? `${toCompass(p.v)} (${Math.round(p.v)}°)` : fmtVal(p.v, opts.unit, opts.decimals);
       rows.push(`<div><span class="key ${s.cls}"></span>${s.name}: <b>${text}</b></div>`);
     });
     if (rows.length === 0) { hide(); return; }
@@ -2396,7 +2403,7 @@ window.addEventListener("resize", () => {
 });
 
 // The SNOTEL part of one zone panel: a line of latest readings per station,
-// then a snow depth chart and an air temperature chart.
+// then charts of snow depth, SWE and air temperature.
 function buildSnotelSection(zone, snotel, box) {
   box.replaceChildren();
   const first = list => (list && list.length) ? list[0] : null;
@@ -2434,15 +2441,25 @@ function buildSnotelSection(zone, snotel, box) {
     name: st.name, cls: "s" + (i + 1),
     pts: (snotel.stations[st.triplet] || {})[code] || [],
   }));
+  // SWE (snow water equivalent) = how much water is in the snowpack. It rises
+  // when snow or rain is added and barely changes when new snow settles, so it
+  // shows how heavy the new load is better than snow depth does. Only stations
+  // with a snow pillow measure it, so the SWE chart lists any station without readings.
+  const noSwe = zone.snotel.filter(st => !((snotel.stations[st.triplet] || {}).WTEQ || []).length).map(st => st.name);
   const charts = [
     { title: "Snow depth (in)", code: "SNWD", unit: "in", minSpan: 10 },
+    { title: "Snow water equivalent, SWE (in)", code: "WTEQ", unit: "in", minSpan: 2, decimals: 1,
+      skip: noSwe.length === zone.snotel.length,                  // no station here measures it
+      note: noSwe.length ? `No SWE readings from ${noSwe.join(" or ")} (no snow pillow there).` : "" },
     { title: "Air temperature (°F)", code: "TOBS", unit: "°F", minSpan: 20, ref: 32, refLabel: "freezing" },
   ];
   for (const c of charts) {
+    if (c.skip) continue;
     const wrap = el("div", "chart");
     wrap.appendChild(el("div", "chart-title", c.title));
     const plot = el("div", "plot");
     wrap.appendChild(plot);
+    if (c.note) wrap.appendChild(el("div", "meta", c.note));
     box.appendChild(wrap);
     const draw = () => drawLineChart(plot, seriesFor(c.code), { ...c, t0: snotel.start, t1: snotel.end });
     draw();
