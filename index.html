@@ -621,6 +621,8 @@ const ZONES = [
 //     windyId = (optional) for a camera that Windy.com saves pictures from: the number in
 //               its Windy address, windy.com/webcams/<windyId>. Windy's free 24-hour loop
 //               player is then shown right after the picture (it starts stopped).
+//   type "windy": only Windy's 24-hour loop player, for a camera we have no picture
+//     address for. windyId and name as above.
 // camLinks = (optional) extra webcam links shown under a zone's webcams, as [text, address].
 //
 // snotel = the NRCS SNOTEL stations graphed for each zone (up to 2 per zone).
@@ -694,7 +696,9 @@ const WX_ZONES = [
     // Windy.com saves pictures from two of them, so those two get Windy's 24-hour loop
     // player, like Arctic Valley. Matched Nov 28, 2026: Windy's "Alyeska > South" names Base6.jpg
     // as its source; "Alyeska > North-east" shows the same lift tower and terminal as TopGBX.jpg.
-    // (Windy's "Alyeska > West" is probably Turnagain Arm, but that couldn't be checked at night.)
+    // Windy's third Alyeska camera, "Alyeska > West" (upper mountain, looking west), is probably
+    // the Turnagain Arm camera, but that couldn't be checked at night, so it's shown on its own
+    // at the end. Windy has no other cameras within 10 miles of Alyeska (checked Nov 28, 2026).
     cams: [
       { type: "img", url: "https://www.alyeskaresort.com/webcamsfolder/TopGBX.jpg",    name: "Top of Glacier Bowl Express",
         windyId: "1715407147" },
@@ -705,6 +709,7 @@ const WX_ZONES = [
       { type: "img", url: "https://www.alyeskaresort.com/webcamsfolder/Base6.jpg",     name: "Base of Glacier Bowl Express",
         windyId: "1705035340" },
       { type: "img", url: "https://www.alyeskaresort.com/webcamsfolder/Turnagain.jpg", name: "Turnagain Arm" },
+      { type: "windy", windyId: "1715407005", name: "Alyeska upper mountain, looking west" },
     ],
     camLinks: [
       ["Glacier Bowl 360° panorama", "https://alyeskaresort.roundshot.com/glacierbowl"],
@@ -2241,6 +2246,7 @@ function buildCamSection(zone) {
   }
   const grid = el("div", "cam-grid");
   zone.cams.forEach(cam => {
+    if (cam.type === "windy") { grid.appendChild(buildWindyFigure(cam)); return; }   // a Windy loop on its own
     const fig = buildCamFigure(cam);
     if (cam.windyId) fig.classList.add("has-loop");   // (for the phone layout, see the style section)
     grid.appendChild(fig);

@@ -32,7 +32,8 @@ browser each time the page opens:
   webcams and Borealis Broadband's Arctic Valley camera show the newest picture. Where
   [Windy.com](https://www.windy.com/webcams/1668451794) saves pictures from one of them
   (Arctic Valley, and Alyeska's Top and Base of Glacier Bowl Express), Windy's free 24-hour loop
-  player sits right after the picture. It starts stopped; press play on it.
+  player sits right after the picture. It starts stopped; press play on it. Windy's third Alyeska
+  camera (upper mountain, looking west) is shown as a loop on its own.
 - SNOTEL snow depth, SWE (snow water equivalent) and temperature charts from USDA NRCS (past 7 days, hourly)
 - Avalanche observations: buttons that open CNFAIC's and HPAC's observation pages on the
   past week. The page also has its own map and per-zone cards with "Read" check boxes,
