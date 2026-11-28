@@ -1,0 +1,1366 @@
+<!doctype html>
+<!--
+  SOUTHCENTRAL ALASKA AVALANCHE DASHBOARD
+  =======================================
+  What this file is:
+    One self-contained web page. Double-click it and it opens in your browser.
+    Every time it opens (or you press "Refresh"), it pulls the latest data and draws:
+      1. Zone cards: avalanche danger, problems and bottom line for four zones
+      2. Regional weather: NWS discussions, infrared satellite loop, upper-air maps
+      3. Zone weather: NWS mountain forecast tables and webcams for each zone
+         (weather stations and SNOTEL graphs come next)
+
+  How it is built (three parts, like sections of a CRBasic program):
+    1. <style>  : how things LOOK (colors, spacing). Like a display/format setting.
+    2. <body>   : the empty "shell" of the page (title, a box for the zone cards).
+    3. <script> : the PROGRAM. It fetches data and fills the shell in.
+                  Think of it like the main Scan loop in CRBasic, except it runs
+                  once on page load instead of on a timer.
+
+  Data sources (all free and public):
+    avalanche.org public API, the same one the CNFAIC and HPAC websites use
+    to show their own forecasts. Endpoint used:
+      https://api.avalanche.org/v2/public/product?type=forecast&center_id=XXX&zone_id=NNN
+      This API is not formally documented by avalanche.org. Use it lightly
+      (4 requests each time the page loads) and always credit the centers.
+    NWS API, Anchorage office ("AFC"): the AFD and AVG text products
+      https://api.weather.gov/products/types/AVG/locations/AFC
+    NOAA/NESDIS STAR satellite images and University of Washington upper-air maps.
+    Webcams: CNFAIC (https://www.cnfaic.org/weather/) and Alaska DOT&PF 511
+    (https://511.alaska.gov/cctv).
+
+  Always read the full forecast from the avalanche center before going out.
+-->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<!-- "viewport" makes the page size itself properly on a phone screen -->
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SCAK Avalanche Dashboard</title>
+
+<style>
+  /* ---------- COLOR SETTINGS ----------
+     "Variables" (names starting with --) hold colors so they are set in one place.
+     The danger colors follow the North American Public Avalanche Danger Scale:
+     https://avalanche.org/avalanche-encyclopedia/human/resources/north-american-public-avalanche-danger-scale/ */
+  :root {
+    --bg: #f3f5f7;          /* page background: cool snow grey */
+    --card: #ffffff;        /* zone card background */
+    --text: #1b2430;        /* main text */
+    --muted: #5b6676;       /* secondary text (dates, labels) */
+    --line: #d9dee5;        /* thin borders */
+    --link: #1f5fa8;        /* link color */
+    --low: #50b848;         /* danger level 1 */
+    --moderate: #fff200;    /* danger level 2 */
+    --considerable: #f7941e;/* danger level 3 */
+    --high: #ed1c24;        /* danger level 4 */
+    --extreme: #231f20;     /* danger level 5 */
+    --norating: #9aa3ad;    /* no rating issued */
+  }
+  /* Dark mode: if your phone/computer is set to dark mode, swap the base colors. */
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #11161d; --card: #1a212b; --text: #e6ebf1;
+      --muted: #9aa6b5; --line: #2c3642; --link: #7fb2ec;
+    }
+  }
+
+  /* ---------- PAGE LAYOUT ---------- */
+  * { box-sizing: border-box; }            /* padding counts inside widths (simpler math) */
+  body {
+    margin: 0;
+    padding: 16px;
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  }
+  header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 16px; margin-bottom: 14px; }
+  h1 { font-size: 1.35rem; margin: 0; }
+  #status { color: var(--muted); font-size: 0.85rem; }
+  button {
+    font: inherit; font-size: 0.85rem; padding: 4px 12px; cursor: pointer;
+    border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--text);
+  }
+  a { color: var(--link); }
+
+  /* The grid: as many 280px-wide columns as fit. 4 across on a laptop, 1 on a phone. */
+  #zones {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+    gap: 14px;
+    align-items: start;
+  }
+
+  /* ---------- ZONE CARD ---------- */
+  .card {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    overflow: hidden;
+    min-width: 0;                          /* lets long text wrap instead of widening the card */
+  }
+  .card-head { padding: 12px 14px 10px; }
+  .zone-name { font-size: 1.1rem; font-weight: 700; margin: 0; }
+  .center { color: var(--muted); font-size: 0.8rem; }
+
+  /* Colored bar showing the overall (highest) danger rating */
+  .rating { padding: 8px 14px; font-weight: 700; font-size: 1.05rem; }
+  .lvl-1 { background: var(--low); color: #000; }
+  .lvl-2 { background: var(--moderate); color: #000; }
+  .lvl-3 { background: var(--considerable); color: #000; }
+  .lvl-4 { background: var(--high); color: #fff; }
+  .lvl-5 { background: var(--extreme); color: #fff; }
+  .lvl-0 { background: var(--norating); color: #000; }
+
+  .section { padding: 10px 14px; border-top: 1px solid var(--line); }
+  .label {
+    font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em;
+    color: var(--muted); margin: 0 0 6px; font-weight: 600;
+  }
+
+  /* Elevation band table: Upper / Middle / Lower with a colored chip each */
+  .bands { display: grid; grid-template-columns: auto 1fr; gap: 4px 10px; align-items: center; }
+  .chip { display: inline-block; padding: 1px 8px; border-radius: 4px; font-size: 0.85rem; font-weight: 600; }
+
+  /* Each problem is a row: icon on the left, text on the right. */
+  .problem { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 10px; }
+  .problem:last-child { margin-bottom: 0; }
+  .problem-icon {
+    width: 56px; height: 56px; flex: none;      /* fixed size; "flex: none" = never shrink */
+    background: #fff; border-radius: 6px;       /* white tile so the icon reads in dark mode */
+  }
+  .problem-text { min-width: 0; }
+  .problem-name { font-weight: 700; }
+  .problem-detail { color: var(--muted); font-size: 0.85rem; }
+
+  .bottom-line p { margin: 0 0 8px; }
+  .bottom-line p:last-child { margin-bottom: 0; }
+  .meta { color: var(--muted); font-size: 0.8rem; }
+  .expired { color: var(--high); font-weight: 700; }
+  .error { color: var(--high); }
+
+  /* ---------- REGIONAL WEATHER SECTION (below the zone cards) ---------- */
+  .wx { margin-top: 22px; display: grid; gap: 14px; }
+  .wx-title { font-size: 1.2rem; margin: 0; }
+  .panel {
+    background: var(--card); border: 1px solid var(--line); border-radius: 10px;
+    padding: 12px 14px; min-width: 0;
+  }
+  .panel h3 { font-size: 1rem; margin: 0 0 2px; }
+  .panel .meta { margin-bottom: 8px; }
+  .wx-text { max-width: 75ch; }                 /* keep lines a comfortable reading width */
+  .wx-text p { margin: 0 0 10px; }
+  .key-msgs { margin: 0 0 12px; padding-left: 20px; font-weight: 600; }
+  .key-msgs li { margin-bottom: 4px; }
+  details { margin-top: 8px; }
+  summary { cursor: pointer; font-weight: 600; color: var(--link); }
+  .glossary { font-size: 0.85rem; color: var(--muted); margin: 8px 0 0; padding-left: 18px; }
+  .glossary b { color: var(--text); }
+
+  /* Images: fill the panel width but never get bigger than their real size */
+  .wx-img { display: block; width: 100%; height: auto; border-radius: 6px; background: #000; }
+  .ir-wrap { max-width: 700px; }
+  .ua-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+  .ua-grid figure { margin: 0; min-width: 0; }
+  .ua-grid figcaption { font-size: 0.85rem; color: var(--muted); margin-top: 4px; }
+  .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; font-size: 0.85rem; }
+
+  /* ---------- ZONE WEATHER SECTION ---------- */
+  .zone-wx-grid { display: grid; gap: 14px; align-items: start; }
+  /* 1 column on a phone; 2 x 2 on a screen at least 900px wide ("media query") */
+  @media (min-width: 900px) { .zone-wx-grid { grid-template-columns: 1fr 1fr; } }
+  .table-wrap { overflow-x: auto; margin: 4px 0; }   /* wide tables scroll sideways on a phone */
+  table.avg { border-collapse: collapse; font-size: 0.85rem; white-space: nowrap; }
+  table.avg-sum { width: 100%; }
+  table.avg th, table.avg td { padding: 3px 7px; border-bottom: 1px solid var(--line); text-align: right; }
+  table.avg thead th { color: var(--muted); font-weight: 600; vertical-align: bottom; white-space: normal; }
+  /* First column (row names) stays put while the rest scrolls sideways ("sticky") */
+  table.avg tr > :first-child { text-align: left; position: sticky; left: 0; background: var(--card); }
+  table.avg tbody th { font-weight: 600; }
+  table.avg .sub { display: block; color: var(--muted); font-weight: 400; font-size: 0.78rem; }
+  table.avg .snow { font-weight: 700; }
+  .warn { color: var(--high); font-weight: 600; }
+  .zone-part { margin-top: 16px; }
+  /* Webcams: as many 160px-wide pictures per row as fit (3 on a laptop, 2 on a phone) */
+  .cam-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; }
+  .cam { margin: 0; min-width: 0; }
+  /* Same shape for every picture; "contain" shows the whole picture with black bars, no cropping */
+  .cam img { aspect-ratio: 16 / 9; object-fit: contain; }
+  .cam figcaption { font-size: 0.82rem; margin-top: 4px; }
+  .cam .controls { margin: 4px 0 0; }
+  /* On a phone, tighten the tables and let the summary wrap so it fits without scrolling */
+  @media (max-width: 600px) {
+    .panel { padding: 12px 10px; }
+    table.avg th, table.avg td { padding: 3px 5px; }
+    table.avg-sum { white-space: normal; }
+  }
+
+  footer { margin-top: 18px; color: var(--muted); font-size: 0.8rem; max-width: 70ch; }
+</style>
+</head>
+
+<body>
+  <header>
+    <h1>Southcentral Alaska Avalanche Dashboard</h1>
+    <span id="status">Loading…</span>
+    <button id="refresh" type="button">Refresh</button>
+  </header>
+
+  <!-- Empty box. The script below fills it with one card per zone. -->
+  <main id="zones"></main>
+
+  <!-- REGIONAL WEATHER: also filled in by the script -->
+  <section class="wx" aria-label="Regional weather">
+    <h2 class="wx-title">Regional weather</h2>
+
+    <!-- 1. NWS mountain weather summary (from the Avalanche Weather Guidance product) -->
+    <div class="panel" id="avg-panel"><h3>Mountain weather summary</h3><div class="meta">Loading…</div></div>
+
+    <!-- 2. NWS Area Forecast Discussion, cleaned up -->
+    <div class="panel" id="afd-panel"><h3>NWS Forecast Discussion (Southcentral)</h3><div class="meta">Loading…</div></div>
+
+    <!-- 3. GOES-West infrared satellite loop -->
+    <div class="panel">
+      <h3>Alaska infrared satellite (GOES-West, Band 13)</h3>
+      <div class="controls">
+        <button id="ir-play" type="button">Pause</button>
+        <span id="ir-time" class="meta">Loading frames…</span>
+      </div>
+      <div class="ir-wrap"><img id="ir-img" class="wx-img" alt="GOES-West infrared satellite image of Alaska"></div>
+      <div class="meta">Source: <a href="https://www.star.nesdis.noaa.gov/GOES/sector_band.php?sat=G18&amp;sector=ak&amp;band=13&amp;length=12" target="_blank" rel="noopener">NOAA/NESDIS STAR</a>. Brighter/colder colors = higher, colder cloud tops.</div>
+    </div>
+
+    <!-- 4. Upper-air maps, top of the atmosphere down -->
+    <div class="panel">
+      <h3>Upper-air maps (satellite + observations + GFS analysis)</h3>
+      <div class="ua-grid" id="ua-grid"></div>
+      <div class="meta">Source: <a href="https://a.atmos.washington.edu/~ovens/loops/" target="_blank" rel="noopener">University of Washington Atmospheric Sciences</a>. Updated every 3 hours.</div>
+    </div>
+
+    <!-- 5. Link out to Mountain Weather's Alaska page (a link hub; it has no data feed to pull from) -->
+    <div class="panel">
+      <a href="https://www.mountainweather.com/mountain-states/alaska/" target="_blank" rel="noopener">Alaska Mountain Weather (mountainweather.com) →</a>
+    </div>
+  </section>
+
+  <!-- ZONE WEATHER: one panel per zone, filled in by the script -->
+  <section class="wx" aria-label="Zone weather">
+    <h2 class="wx-title">Zone weather</h2>
+    <div class="meta">
+      NWS mountain forecasts come from the
+      <a href="https://forecast.weather.gov/product.php?issuedby=AFC&amp;product=AVG&amp;site=afc" target="_blank" rel="noopener">Avalanche Weather Guidance</a>.
+      Water = melted-snow equivalent. Precip type: S snow, R rain, I sleet, Z freezing rain, T thunderstorms.
+      Webcams from <a href="https://www.cnfaic.org/weather/" target="_blank" rel="noopener">CNFAIC</a> and
+      <a href="https://511.alaska.gov/cctv" target="_blank" rel="noopener">Alaska DOT&amp;PF 511</a>. Tap a picture to see it full size.
+    </div>
+    <div class="zone-wx-grid" id="zone-wx"></div>
+  </section>
+
+  <footer>
+    Forecasts come from the
+    <a href="https://www.cnfaic.org" target="_blank" rel="noopener">Chugach Avalanche Center (CNFAIC)</a> and
+    <a href="https://hpavalanche.org" target="_blank" rel="noopener">Hatcher Pass Avalanche Center (HPAC)</a>
+    through the avalanche.org public API. Weather comes from NWS Anchorage, NOAA/NESDIS
+    and the University of Washington. Webcams come from CNFAIC and Alaska DOT&amp;PF 511. This page is a summary. Always read the full
+    forecast before you go.
+  </footer>
+
+<script>
+// =====================================================================
+// SETTINGS  (like the "Public"/"Const" declarations at the top of CRBasic)
+// =====================================================================
+
+// The four zones to show, in left-to-right order.
+// center_id and zone_id are avalanche.org's codes. We found them by watching
+// what the CNFAIC and HPAC websites request, and from the map-layer endpoint:
+//   https://api.avalanche.org/v2/public/products/map-layer/CNFAIC
+//   https://api.avalanche.org/v2/public/products/map-layer/HPAC
+// "const" means this value never changes while the program runs.
+//
+// avgAreas = which areas of the NWS Avalanche Weather Guidance (AVG) belong to
+// each zone. Each name must match the start of a table title in the AVG, e.g.
+// "...Turnagain Pass Low Elevations (500 to 1500 ft)..." starts with "Turnagain Pass".
+// Other Front Range options in the AVG, if you want them later:
+//   "Chugach Front Range North" (Arctic Valley and S. Fork Eagle River), "Indian"
+//
+// cams = the webcams shown in each zone's weather panel. Two kinds:
+//   type "cnfaic": a camera on the CNFAIC website.
+//     id      = CNFAIC's camera name, as in https://www.cnfaic.org/wx/camraw/<id>_img.jpg
+//     page    = CNFAIC's station page for it: https://www.cnfaic.org/wx/wx_site.php?site=<page>
+//     minutes = the minute(s) past each half hour when the camera usually saves a picture.
+//               We read these from a week of CNFAIC's picture archive on Nov 27, 2026.
+//               They are used to find past pictures for the loop (see "Webcams" below).
+//   type "511": an Alaska DOT&PF 511 camera view.
+//     id      = the view number, as in https://511.alaska.gov/map/Cctv/<id>
+//     511 keeps no picture history we can reach, so these show the latest picture only.
+const ZONES = [
+  { label: "Hatcher Pass",              center: "HPAC",   zoneId: 2152,
+    avgAreas: ["Hatcher Pass"],
+    cams: [
+      { type: "cnfaic", id: "hatch",    page: "hatch",    minutes: [29],    name: "Hatch Peak" },
+      { type: "cnfaic", id: "marmot",   page: "marmot",   minutes: [4],     name: "Marmot" },
+      { type: "511",    id: 412,  name: "Hatcher Pass Rd MP 15" },
+      { type: "511",    id: 413,  name: "Hatcher Pass Rd MP 15, zoomed" },
+    ] },
+  { label: "Front Range (Chugach State Park)", center: "CNFAIC", zoneId: 2818,
+    avgAreas: ["Chugach Front Range South"],
+    cams: [
+      { type: "cnfaic", id: "p3east",   page: "peak3",    minutes: [0],     name: "Peak 3, east" },
+      { type: "cnfaic", id: "p3south",  page: "peak3",    minutes: [0],     name: "Peak 3, south" },
+    ] },
+  { label: "Turnagain Pass & Girdwood", center: "CNFAIC", zoneId: 2815,
+    avgAreas: ["Turnagain Pass", "Girdwood Area"],
+    cams: [
+      { type: "cnfaic", id: "sunburst", page: "sunburst", minutes: [7],     name: "Sunburst" },
+      { type: "cnfaic", id: "seattle1", page: "seattle",  minutes: [29, 0], name: "Seattle Ridge 1" },
+      { type: "cnfaic", id: "seattle2", page: "seattle",  minutes: [0, 29], name: "Seattle Ridge 2" },
+      { type: "511",    id: 239,  name: "Tincan up close" },
+      { type: "511",    id: 240,  name: "Eddies Ridge" },
+      { type: "511",    id: 237,  name: "Turnagain Pass snow stake" },
+    ] },
+  { label: "Summit Lake",               center: "CNFAIC", zoneId: 2816,
+    avgAreas: ["Summit Lake"],
+    cams: [] },     // Seward Hwy MP 45.8 @ Summit Lake (511 site #11) is undecided
+];
+
+// The start of every API web address. We add the zone details on the end.
+const API = "https://api.avalanche.org/v2/public/product";
+
+// Danger level number -> name. This is an "array" (a numbered list).
+// Index 0 = no rating, 1 = Low, ... 5 = Extreme. Like a CRBasic array, but it starts at 0.
+const DANGER_NAMES = ["No Rating", "Low", "Moderate", "Considerable", "High", "Extreme"];
+
+// Short names for aspects, used to shorten the problem location text.
+const ASPECT_SHORT = {
+  north: "N", northeast: "NE", east: "E", southeast: "SE",
+  south: "S", southwest: "SW", west: "W", northwest: "NW",
+};
+const ASPECT_ORDER = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+
+// Standard avalanche problem icons. The API sends an icon address with each
+// problem, but as "http://" (not secure). We switch it to "https://", which
+// avalanche.org also serves (tested Nov 27, 2026). If a problem ever arrives
+// without an icon, we build the address from its name using this lookup table.
+const ICON_BASE = "https://api.avalanche.org/img/avalanche_problems/";
+const ICON_FILES = {
+  "dry loose": "DryLoose",       "storm slab": "StormSlab",
+  "wind slab": "WindSlab",       "persistent slab": "PersistentSlab",
+  "deep persistent slab": "DeepPersistentSlab",
+  "wet loose": "WetLoose",       "wet slab": "WetSlab",
+  "cornice": "Cornice",          "glide": "Glide",
+};
+
+
+// =====================================================================
+// SMALL HELPER FUNCTIONS
+// A "function" is a reusable block of code, like a CRBasic Sub.
+// =====================================================================
+
+// el() makes one piece of the page (an "element"), e.g. a <div> with some text.
+//   tag  = what kind of element ("div", "p", "span"...)
+//   cls  = its style class name from the <style> section (optional)
+//   text = text to put inside (optional)
+// We put text in with .textContent, which shows it as plain text. That means
+// nothing from the internet can sneak code into the page.
+function el(tag, cls, text) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text !== undefined && text !== null) node.textContent = text;
+  return node;
+}
+
+// Turn a danger number into a safe whole number from 0 to 5.
+// The API uses -1 (or missing) for "no rating", so anything outside 1-5 becomes 0.
+function cleanLevel(n) {
+  const x = Number(n);                         // make sure it's a number
+  return (x >= 1 && x <= 5) ? Math.round(x) : 0;
+}
+
+// Format a time from the API (UTC, e.g. "2026-11-27T16:00:00+00:00")
+// as Alaska local time, e.g. "Fri Nov 27, 7:00 AM".
+function fmtTime(iso) {
+  if (!iso) return "—";
+  const d = new Date(iso);                     // the browser parses the time text
+  return d.toLocaleString("en-US", {
+    timeZone: "America/Anchorage",
+    weekday: "short", month: "short", day: "numeric",
+    hour: "numeric", minute: "2-digit",
+  });
+}
+
+// The bottom line comes from the API as HTML (web formatting like <p>...</p>).
+// We don't insert it directly (that could run unwanted code). Instead we
+// read it with DOMParser, pull out only the plain text of each paragraph,
+// and rebuild clean paragraphs.
+function htmlToParagraphs(html) {
+  const box = el("div", "bottom-line");
+  if (!html) { box.appendChild(el("p", "meta", "No bottom line in this product.")); return box; }
+  const doc = new DOMParser().parseFromString(html, "text/html");
+  // Find paragraphs; if there are none, treat the whole thing as one paragraph.
+  let blocks = Array.from(doc.body.querySelectorAll("p, li"));
+  if (blocks.length === 0) blocks = [doc.body];
+  for (const b of blocks) {
+    const t = b.textContent.trim();
+    // The centers put announcements (events, closures) after a "____" or "----"
+    // divider line or a "SPECIAL ANNOUNCEMENTS" heading. Stop there so the cards
+    // stay short. "break" leaves the loop, like ExitFor in CRBasic.
+    // The /.../ parts are "regular expressions": text patterns. /^[_-]{3,}$/ means
+    // "a line made only of 3 or more underscores or dashes". .trim() above already
+    // removed spaces (including the invisible non-breaking spaces CNFAIC sometimes adds).
+    // The second test catches "SPECIAL ANNOUNCEMENT(S)" anywhere in the line.
+    if (/^[_-]{3,}$/.test(t) || /SPECIAL ANNOUNCEMENT/i.test(t)) break;
+    if (t) box.appendChild(el("p", null, t));   // skip empty lines
+  }
+  return box;
+}
+
+// Work out the icon web address for one avalanche problem.
+// Returns "" (empty text) if we can't find one, and then no icon is drawn.
+function problemIconUrl(p) {
+  // 1) Use the icon the API sent, upgraded from http:// to https://
+  //    .replace(/^http:/, "https:") swaps "http:" only at the very start (^ = start).
+  if (typeof p.icon === "string" && /^https?:\/\/api\.avalanche\.org\//.test(p.icon)) {
+    return p.icon.replace(/^http:/, "https:");
+  }
+  // 2) Otherwise look the name up in ICON_FILES.
+  //    "Glide Avalanches" -> "glide avalanches"; we check which known name it starts with.
+  const name = String(p.name || "").toLowerCase();
+  // Check longer names first so "deep persistent slab" isn't caught by "persistent slab".
+  const keys = Object.keys(ICON_FILES).sort((a, b) => b.length - a.length);
+  const key = keys.find(k => name.startsWith(k));
+  return key ? ICON_BASE + ICON_FILES[key] + ".png" : "";
+}
+
+// Turn the API's location list, e.g. ["north upper","northeast upper","south middle"],
+// into short readable text, e.g. "Upper: N, NE · Middle: S".
+function summarizeLocation(locs) {
+  if (!Array.isArray(locs) || locs.length === 0) return "";
+  // Group aspects by elevation band. "bands" is an object: { upper: [...], middle: [...] }
+  const bands = { upper: [], middle: [], lower: [] };
+  for (const item of locs) {
+    const [aspect, band] = String(item).split(" ");   // "north upper" -> "north", "upper"
+    if (bands[band] && ASPECT_SHORT[aspect]) bands[band].push(ASPECT_SHORT[aspect]);
+  }
+  const parts = [];
+  for (const band of ["upper", "middle", "lower"]) {
+    const list = bands[band];
+    if (list.length === 0) continue;                  // skip bands with no aspects
+    // Sort aspects into compass order, and say "all aspects" if all 8 are listed.
+    list.sort((a, b) => ASPECT_ORDER.indexOf(a) - ASPECT_ORDER.indexOf(b));
+    const name = band[0].toUpperCase() + band.slice(1);   // "upper" -> "Upper"
+    parts.push(name + ": " + (list.length === 8 ? "all aspects" : list.join(", ")));
+  }
+  return parts.join(" · ");
+}
+
+
+// =====================================================================
+// GET THE DATA
+// =====================================================================
+
+// Ask the API for one zone's latest forecast.
+// "async" means this function waits for the internet without freezing the page.
+// "await" is the waiting point, a bit like waiting for a sensor reading to come back.
+async function getForecast(zone) {
+  const url = `${API}?type=forecast&center_id=${zone.center}&zone_id=${zone.zoneId}`;
+  const response = await fetch(url);              // send the request
+  if (!response.ok) throw new Error("HTTP " + response.status);
+  return await response.json();                  // turn the reply text into an object
+}
+
+
+// =====================================================================
+// DRAW ONE ZONE CARD
+// =====================================================================
+
+function buildCard(zone, fc) {
+  const card = el("article", "card");
+
+  // --- Header: zone name and center ---
+  const head = el("div", "card-head");
+  head.appendChild(el("h2", "zone-name", zone.label));
+  head.appendChild(el("div", "center", fc.avalanche_center?.name || zone.center));
+  card.appendChild(head);
+
+  // --- Today's danger by elevation ---
+  // fc.danger is a list like [{valid_day:"current", upper:2, middle:1, lower:1}, {valid_day:"tomorrow",...}]
+  // .find() picks the first item whose valid_day is "current".
+  const today = (fc.danger || []).find(d => d.valid_day === "current");
+  const levels = today ? [today.upper, today.middle, today.lower].map(cleanLevel) : [0, 0, 0];
+  const overall = Math.max(...levels);           // highest band = headline rating
+
+  // Is the product past its expiry time? (Date.now() is the current time.)
+  const expired = fc.expires_time && new Date(fc.expires_time).getTime() < Date.now();
+
+  const ratingText = overall
+    ? `${overall} - ${DANGER_NAMES[overall]}`
+    : "No danger rating issued";
+  card.appendChild(el("div", "rating lvl-" + overall, ratingText));
+
+  // Elevation band rows (only if there is a rating)
+  if (overall) {
+    const sec = el("div", "section");
+    sec.appendChild(el("p", "label", "Danger by elevation (today)"));
+    const grid = el("div", "bands");
+    ["Upper", "Middle", "Lower"].forEach((name, i) => {   // i = 0, 1, 2
+      grid.appendChild(el("span", null, name));
+      const lv = levels[i];
+      grid.appendChild(el("span", "chip lvl-" + lv, lv ? `${lv} ${DANGER_NAMES[lv]}` : "No rating"));
+    });
+    sec.appendChild(grid);
+    card.appendChild(sec);
+  }
+
+  // --- Avalanche problems ---
+  const problems = (fc.forecast_avalanche_problems || [])
+    .slice()                                      // copy the list before sorting
+    .sort((a, b) => (a.rank || 99) - (b.rank || 99)); // rank 1 = primary problem first
+  const probSec = el("div", "section");
+  probSec.appendChild(el("p", "label", "Avalanche problems"));
+  if (problems.length === 0) {
+    probSec.appendChild(el("div", "meta", "None listed in this product."));
+  } else {
+    problems.forEach((p, i) => {
+      const box = el("div", "problem");
+
+      // Left side: the standard problem icon (if we have one)
+      const iconUrl = problemIconUrl(p);
+      if (iconUrl) {
+        const img = el("img", "problem-icon");
+        img.src = iconUrl;
+        img.alt = (p.name || "Avalanche problem") + " icon";  // text for screen readers
+        img.loading = "lazy";                                 // load when scrolled into view
+        img.onerror = () => img.remove();                     // hide it if the image fails
+        box.appendChild(img);
+      }
+
+      // Right side: name, likelihood/size, where
+      const txt = el("div", "problem-text");
+      txt.appendChild(el("div", "problem-name", `${i + 1}. ${p.name || "Unnamed problem"}`));
+      // Size comes as a list like ["1","2"] -> "D1-D2"
+      const size = Array.isArray(p.size) && p.size.length
+        ? "Size D" + p.size.join("-D") : "";
+      const likely = p.likelihood ? "Likelihood: " + p.likelihood : "";
+      txt.appendChild(el("div", "problem-detail", [likely, size].filter(Boolean).join(" · ")));
+      const where = summarizeLocation(p.location);
+      if (where) txt.appendChild(el("div", "problem-detail", where));
+      box.appendChild(txt);
+
+      probSec.appendChild(box);
+    });
+  }
+  card.appendChild(probSec);
+
+  // --- Bottom line (the synopsis) ---
+  const blSec = el("div", "section");
+  blSec.appendChild(el("p", "label", "Bottom line"));
+  blSec.appendChild(htmlToParagraphs(fc.bottom_line));
+  card.appendChild(blSec);
+
+  // --- Issued / expires / author / link ---
+  const meta = el("div", "section meta");
+  meta.appendChild(el("div", null, "Issued: " + fmtTime(fc.published_time) +
+                                   (fc.author ? " by " + fc.author : "")));
+  const exp = el("div", expired ? "expired" : null,
+                 (expired ? "EXPIRED: " : "Expires: ") + fmtTime(fc.expires_time));
+  meta.appendChild(exp);
+  const zoneUrl = fc.forecast_zone?.[0]?.url;
+  if (zoneUrl && zoneUrl.startsWith("https://")) {      // only link to secure web addresses
+    const a = el("a", null, "Read the full forecast →");
+    a.href = zoneUrl; a.target = "_blank"; a.rel = "noopener";
+    meta.appendChild(a);
+  }
+  card.appendChild(meta);
+
+  return card;
+}
+
+// A card to show when a zone fails to load (no internet, API down, etc.)
+function buildErrorCard(zone, err) {
+  const card = el("article", "card");
+  const head = el("div", "card-head");
+  head.appendChild(el("h2", "zone-name", zone.label));
+  card.appendChild(head);
+  const sec = el("div", "section error", "Couldn't load this forecast (" + err.message + "). Try Refresh.");
+  card.appendChild(sec);
+  return card;
+}
+
+
+// =====================================================================
+// MAIN PROGRAM  (runs when the page opens, and when you press Refresh)
+// =====================================================================
+
+async function loadAll() {
+  const box = document.getElementById("zones");
+  const status = document.getElementById("status");
+  status.textContent = "Loading…";
+
+  // Ask for all four zones at the same time (faster than one after another).
+  // Promise.allSettled waits until every request has finished, success or failure.
+  const results = await Promise.allSettled(ZONES.map(getForecast));
+
+  box.replaceChildren();                          // clear old cards
+  results.forEach((r, i) => {
+    const zone = ZONES[i];
+    box.appendChild(r.status === "fulfilled" ? buildCard(zone, r.value)
+                                             : buildErrorCard(zone, r.reason));
+  });
+
+  status.textContent = "Updated " + fmtTime(new Date().toISOString());
+}
+
+// =====================================================================
+// REGIONAL WEATHER
+// =====================================================================
+
+// ---------- NWS text products ----------
+// The NWS API lists products by type and office. "AFC" = NWS Anchorage.
+//   AFD = Area Forecast Discussion, AVG = Avalanche Weather Guidance.
+// Docs: https://www.weather.gov/documentation/services-web-api
+// Step 1: ask for the list (newest first). Step 2: fetch the newest one's full text.
+async function getNwsProduct(type) {
+  const list = await fetch(`https://api.weather.gov/products/types/${type}/locations/AFC`)
+                       .then(r => r.json());
+  const newest = list["@graph"][0];             // first item in the list = newest
+  return await fetch(newest["@id"]).then(r => r.json());   // has .productText and .issuanceTime
+}
+
+// NWS text is "hard-wrapped": every line ends at ~70 characters, even mid-sentence.
+// This joins the lines of each paragraph back together. Paragraphs are separated
+// by blank lines. Lines starting with "*" or "-" are bullet points.
+// Returns { bullets: [...], paragraphs: [...] }
+function unwrapNwsText(text) {
+  const bullets = [], paragraphs = [];
+  // Split on one or more blank lines -> blocks
+  for (const block of text.split(/\n\s*\n/)) {
+    const lines = block.split("\n").map(l => l.trim()).filter(Boolean);
+    if (lines.length === 0) continue;
+    // Skip forecaster initials like "-LM/TM" and NWS end markers like "&&" or "$$"
+    if (lines.length === 1 && /^(-[A-Z/]+|&&|\$\$)$/.test(lines[0])) continue;
+    if (/^[*-]\s/.test(lines[0])) {
+      // A bullet block. A new bullet starts at each "* " or "- ".
+      let current = null;
+      for (const l of lines) {
+        if (/^[*-]\s/.test(l)) { if (current) bullets.push(current); current = l.slice(2); }
+        else current += " " + l;
+      }
+      if (current) bullets.push(current);
+    } else {
+      // Join lines with a space, except after a line-end hyphen ("west-" + "southwest").
+      // .reduce() walks the list and builds up one string, like a running total.
+      paragraphs.push(lines.reduce((acc, l) => acc.endsWith("-") ? acc + l : acc + " " + l));
+    }
+  }
+  return { bullets, paragraphs };
+}
+
+// Split an AFD into its sections. Sections start with a line like
+// ".SHORT TERM FORECAST SOUTHCENTRAL ALASKA (Days 1 through 3...)..."
+// and end with "&&". Returns a list of { title, body }.
+function splitAfd(text) {
+  const sections = [];
+  for (const chunk of text.split("&&")) {
+    // The title runs from the first "." at the start of a line up to the first "...".
+    // [\s\S] means "any character, including line breaks". "*?" = as few as possible.
+    const m = chunk.match(/^\.([A-Z][\s\S]*?)\.\.\.\s*$/m);
+    if (!m) continue;
+    const title = m[1].replace(/\s+/g, " ").trim();
+    const body = chunk.slice(chunk.indexOf(m[0]) + m[0].length);
+    sections.push({ title, body });
+  }
+  return sections;
+}
+
+// Plain-English definitions for jargon that shows up in these products.
+// Only terms that actually appear in today's text are listed under it.
+// Definitions are written in plain words, based on the NWS glossary:
+// https://forecast.weather.gov/glossary.php
+const GLOSSARY = [
+  ["shortwave",          "A small, fast-moving dip (trough) in the upper-level winds. Often sets off a burst of snow or rain."],
+  ["trough",             "A stretched-out area of lower pressure. Usually brings clouds and precipitation."],
+  ["ridge",              "A stretched-out area of higher pressure. Usually brings drier, calmer weather."],
+  ["aloft",              "Up in the atmosphere, well above the ground."],
+  ["front",              "The boundary between two air masses of different temperature or moisture. Often has a band of precipitation."],
+  ["advect",             "Carried sideways by the wind (for example, warm air or moisture moving in)."],
+  ["isentropic lift",    "Air gently rising as it slides up and over colder, heavier air. Produces widespread steady precipitation."],
+  ["deformation",        "Stretching of the airflow that can focus moisture into a band of precipitation."],
+  ["vertically stacked", "A low whose center lines up from the ground to high aloft. Usually mature and slow-moving."],
+  ["triple point",       "Where a cold, warm and occluded front meet. New lows often form there."],
+  ["cross-barrier",      "Wind blowing across a mountain range: wetter on the upwind side, drier on the downwind side."],
+  ["downslope",          "Wind blowing down a mountainside. It warms and dries the air."],
+  ["atmospheric river",  "A long, narrow plume of very moist air that can bring heavy precipitation."],
+  ["dendritic growth zone", "The layer where it is about 10 to 0 °F (-12 to -18 °C). Snow crystals grow there as fluffy, high-volume dendrites."],
+  ["ascent",             "Rising air. Rising air cools and makes clouds and precipitation."],
+  ["progressive",        "A pattern where weather systems move along quickly instead of stalling."],
+  ["guidance",           "Computer forecast model output."],
+  ["qpf",                "Quantitative Precipitation Forecast: the forecast amount of liquid water (melted snow) in inches."],
+  ["snow level",         "The elevation where rain changes to snow."],
+  ["gale",               "Winds of 39 to 54 mph (34 to 47 knots)."],
+  ["storm force",        "Winds of 55 to 73 mph (48 to 63 knots)."],
+  ["pws",                "Prince William Sound."],
+  ["akpen",              "The Alaska Peninsula."],
+  ["mat-su",             "The Matanuska-Susitna valleys (Palmer, Wasilla, Hatcher Pass area)."],
+];
+
+// Build the "Terms used" list for a piece of text.
+function buildGlossary(text) {
+  // Match whole words only, allowing a few endings: "trough" matches "troughs" and
+  // "troughing", but "ridge" does NOT match "ridgetop" (a different meaning).
+  // \b = word boundary; (s|es|ing|ed|ion|al)? = optional ending; "i" = ignore case.
+  const found = GLOSSARY.filter(([term]) =>
+    new RegExp(`\\b${term}(s|es|ing|ed|ion|al)?\\b`, "i").test(text));
+  if (found.length === 0) return null;
+  const det = el("details");
+  det.appendChild(el("summary", null, `Terms used (${found.length})`));
+  const ul = el("ul", "glossary");
+  for (const [term, def] of found) {
+    const li = el("li");
+    li.appendChild(el("b", null, term + ": "));
+    li.appendChild(document.createTextNode(def));
+    ul.appendChild(li);
+  }
+  det.appendChild(ul);
+  return det;
+}
+
+// Fill a panel: keeps its <h3> title, replaces everything else.
+function resetPanel(panel) {
+  const h3 = panel.querySelector("h3");
+  panel.replaceChildren(h3);
+  return panel;
+}
+
+// Draw paragraphs/bullets into a container.
+function addUnwrapped(container, text) {
+  const { bullets, paragraphs } = unwrapNwsText(text);
+  const box = el("div", "wx-text");
+  if (bullets.length) {
+    const ul = el("ul", "key-msgs");
+    bullets.forEach(b => ul.appendChild(el("li", null, b)));
+    box.appendChild(ul);
+  }
+  // Skip "Key message..." / "DISCUSSION:" label lines; the list above covers them.
+  paragraphs.filter(p => !/^(key messages?|discussion)\W*$/i.test(p))
+            .forEach(p => box.appendChild(el("p", null, p)));
+  container.appendChild(box);
+}
+
+// --- Mountain weather summary: the ".DISCUSSION..." part of the AVG ---
+// avgRequest is the AVG download, started once in loadWeather() and shared with
+// the zone tables, so the page asks the NWS for it only once.
+async function loadAvg(avgRequest) {
+  const panel = resetPanel(document.getElementById("avg-panel"));
+  try {
+    const prod = await avgRequest;
+    const txt = prod.productText;
+    // Take the text after ".DISCUSSION..." up to the first zone table ("...Turnagain Pass...")
+    const start = txt.indexOf(".DISCUSSION...");
+    let disc = start >= 0 ? txt.slice(start + ".DISCUSSION...".length) : "";
+    const end = disc.search(/\n\.\.\.[A-Z]/);  // next line that starts with "..."
+    if (end >= 0) disc = disc.slice(0, end);
+    panel.appendChild(el("div", "meta", "NWS Anchorage Avalanche Weather Guidance, issued " + fmtTime(prod.issuanceTime)));
+    addUnwrapped(panel, disc || "No discussion found in this product.");
+    const g = buildGlossary(disc); if (g) panel.appendChild(g);
+    const a = el("a", null, "Full Avalanche Weather Guidance (zone tables) →");
+    a.href = "https://forecast.weather.gov/product.php?issuedby=AFC&product=AVG&site=afc";
+    a.target = "_blank"; a.rel = "noopener";
+    panel.appendChild(a);
+  } catch (e) {
+    panel.appendChild(el("div", "error", "Couldn't load the mountain weather summary (" + e.message + ")."));
+  }
+}
+
+// --- Area Forecast Discussion: Southcentral short term (open) + long term (folded) ---
+async function loadAfd() {
+  const panel = resetPanel(document.getElementById("afd-panel"));
+  try {
+    const prod = await getNwsProduct("AFD");
+    panel.appendChild(el("div", "meta", "NWS Anchorage, issued " + fmtTime(prod.issuanceTime) +
+                                        ". Southwest Alaska and aviation sections left out."));
+    const sections = splitAfd(prod.productText);
+    let shown = "";                                // all text shown, for the glossary
+    for (const s of sections) {
+      const isSouthcentral = /SOUTHCENTRAL/i.test(s.title);
+      const isLongTerm = /LONG TERM/i.test(s.title);
+      if (!isSouthcentral && !isLongTerm) continue;   // skip Southwest, Aviation, etc.
+      shown += " " + s.body;
+      if (isSouthcentral) {
+        panel.appendChild(el("p", "label", "Next 3 days"));
+        addUnwrapped(panel, s.body);
+      } else {
+        // <details> is a built-in fold-out box: click the summary line to open it.
+        const det = el("details");
+        det.appendChild(el("summary", null, "Days 4 to 7 (long term)"));
+        addUnwrapped(det, s.body);
+        panel.appendChild(det);
+      }
+    }
+    const g = buildGlossary(shown); if (g) panel.appendChild(g);
+    const a = el("a", null, "Full forecast discussion on weather.gov →");
+    a.href = "https://forecast.weather.gov/product.php?site=NWS&issuedby=AFC&product=AFD&format=CI&version=1&glossary=1";
+    a.target = "_blank"; a.rel = "noopener";
+    a.style.display = "inline-block"; a.style.marginTop = "8px";
+    panel.appendChild(a);
+  } catch (e) {
+    panel.appendChild(el("div", "error", "Couldn't load the forecast discussion (" + e.message + ")."));
+  }
+}
+
+// ---------- Images (satellite and upper-air maps) ----------
+
+// Try to load one image. Resolves to the URL if it loads, or null if it fails.
+// (A "Promise" is a placeholder for a result that arrives later.)
+function tryImage(url) {
+  return new Promise(resolve => {
+    const img = new Image();
+    img.onload = () => resolve(url);
+    img.onerror = () => resolve(null);
+    img.src = url;
+  });
+}
+
+// Two-digit and three-digit zero padding: 7 -> "07", 7 -> "007"
+const pad = (n, w = 2) => String(n).padStart(w, "0");
+
+// --- GOES-West infrared loop ---
+// NOAA STAR posts a new Alaska image every 10 minutes, named by UTC time as
+// YYYY + day-of-year (3 digits) + HHMM, e.g. 20263320230 = 2026, day 332, 02:30 UTC.
+// The newest one is usually 10 to 30 minutes old, so we try the last 2.5 hours
+// and keep the newest 12 that exist (a 2-hour loop, like the STAR page).
+let irTimer = null;                               // the animation timer (so we can stop it)
+async function loadIrLoop() {
+  const imgEl = document.getElementById("ir-img");
+  const label = document.getElementById("ir-time");
+  const btn = document.getElementById("ir-play");
+  if (irTimer) { clearInterval(irTimer); irTimer = null; }
+
+  const size = window.innerWidth >= 700 ? "1000x1000" : "500x500";  // smaller files on phones
+  const base = "https://cdn.star.nesdis.noaa.gov/GOES18/ABI/SECTOR/ak/13/";
+  const now = Date.now();
+  const tenMin = 10 * 60 * 1000;
+  const candidates = [];
+  for (let k = 15; k >= 0; k--) {                 // oldest -> newest
+    const t = new Date(Math.floor(now / tenMin) * tenMin - k * tenMin);
+    const y = t.getUTCFullYear();
+    const doy = Math.floor((Date.UTC(y, t.getUTCMonth(), t.getUTCDate()) - Date.UTC(y, 0, 1)) / 86400000) + 1;
+    const name = `${y}${pad(doy, 3)}${pad(t.getUTCHours())}${pad(t.getUTCMinutes())}_GOES18-ABI-ak-13-${size}.jpg`;
+    candidates.push({ url: base + name, time: t });
+  }
+  // Load all candidates at once; keep the ones that exist.
+  const results = await Promise.all(candidates.map(c => tryImage(c.url)));
+  const frames = candidates.filter((c, i) => results[i]).slice(-12);
+  if (frames.length === 0) { label.textContent = "No satellite frames found right now."; return; }
+
+  // Animate: show each frame for 0.4 s, and hold the newest frame for 1.6 s.
+  let i = 0, hold = 0, playing = true;
+  const show = () => {
+    imgEl.src = frames[i].url;
+    label.textContent = `Frame ${i + 1} of ${frames.length}: ${fmtTime(frames[i].time.toISOString())}`;
+  };
+  const step = () => {
+    if (i === frames.length - 1 && hold < 3) { hold++; return; }   // linger on newest
+    hold = 0;
+    i = (i + 1) % frames.length;
+    show();
+  };
+  i = frames.length - 1; show();                  // start on the newest frame
+  irTimer = setInterval(step, 400);
+  btn.textContent = "Pause";
+  btn.onclick = () => {
+    playing = !playing;
+    if (playing) { irTimer = setInterval(step, 400); btn.textContent = "Pause"; }
+    else { clearInterval(irTimer); irTimer = null; btn.textContent = "Play"; }
+  };
+}
+
+// --- Upper-air maps (University of Washington) ---
+// UW makes a new map every 3 hours (00, 03, 06 ... 21 UTC), named
+// YYYYMMDDHH00_500mb.gif. It appears 2 to 3 hours after that time, so we try
+// the most recent few times, newest first, and show the first one that exists.
+const UA_LEVELS = [
+  { mb: 300, note: "~30,000 ft: jet stream" },
+  { mb: 500, note: "~18,000 ft: troughs and ridges that steer storms" },
+  { mb: 850, note: "~5,000 ft: low-level temperature and moisture" },
+];
+async function loadUpperAir() {
+  const grid = document.getElementById("ua-grid");
+  grid.replaceChildren();
+  const threeH = 3 * 60 * 60 * 1000;
+  for (const lvl of UA_LEVELS) {
+    const fig = el("figure");
+    const img = el("img", "wx-img");
+    img.alt = `${lvl.mb} mb upper-air map`;
+    const cap = el("figcaption", null, `${lvl.mb} mb (${lvl.note}): loading…`);
+    fig.appendChild(img); fig.appendChild(cap);
+    grid.appendChild(fig);
+
+    let found = null;
+    for (let k = 0; k <= 4 && !found; k++) {      // newest first, up to 12 h back
+      const t = new Date(Math.floor(Date.now() / threeH) * threeH - k * threeH);
+      const name = `${t.getUTCFullYear()}${pad(t.getUTCMonth() + 1)}${pad(t.getUTCDate())}${pad(t.getUTCHours())}00_${lvl.mb}mb.gif`;
+      const url = await tryImage("https://a.atmos.washington.edu/images/sat_upr/" + name);
+      if (url) found = { url, t };
+    }
+    if (found) {
+      img.src = found.url;
+      cap.textContent = `${lvl.mb} mb (${lvl.note}). Valid ${fmtTime(found.t.toISOString())}`;
+      // Tap/click the map to open the full UW loop for that level
+      const link = el("a", null, " Open loop →");
+      link.href = `https://a.atmos.washington.edu/~ovens/loops/wxloop.cgi?sat_${lvl.mb}+8`;
+      link.target = "_blank"; link.rel = "noopener";
+      cap.appendChild(link);
+    } else {
+      img.remove();
+      cap.textContent = `${lvl.mb} mb: no recent map found.`;
+    }
+  }
+}
+
+
+// =====================================================================
+// ZONE WEATHER
+// =====================================================================
+
+// ---------- NWS mountain forecast tables (from the AVG) ----------
+// After its discussion, the AVG has one table per area and elevation band.
+// Each starts with a title line, then has one column every 6 hours (local time):
+//   ...Turnagain Pass Low Elevations (500 to 1500 ft)...
+//   Time (LT)          15    21    03    09 ...
+//   Temperature        30    31    28    24 ...
+//   6 Hour Snow             2.8   0.4   0.0 ...
+// The tables are "fixed width": each value ends in the same character position
+// as its time in the "Time (LT)" line, like a fixed-format string in CRBasic.
+// We checked all 58 tables in the Nov 27, 2026 product and every value lined up.
+
+const HOUR = 60 * 60 * 1000;        // one hour in milliseconds (JavaScript times are in ms)
+
+// Split the whole AVG text into tables.
+// When split() is given a pattern with a (group), it keeps the captured titles in
+// the result: [text before, title 1, table 1, title 2, table 2, ...].
+// That's why the loop starts at 1 and steps by 2.
+function splitAvgTables(text, issuedIso) {
+  const parts = text.split(/^\.\.\.(.+?)\.\.\.\s*$/m);
+  const tables = [];
+  for (let i = 1; i < parts.length; i += 2) {
+    const t = parseAvgTable(parts[i].trim(), parts[i + 1], issuedIso);
+    if (t) tables.push(t);
+  }
+  return tables;
+}
+
+// Read one table into { title, times, rows }.
+//   times = the date and hour of each column
+//   rows  = a lookup by row name, e.g. rows["Temperature"] = ["30", "31", "28", ...]
+//           Values stay as text; "" means that slot was blank.
+function parseAvgTable(title, body, issuedIso) {
+  const lines = body.split("\n");
+  const timeLine = lines.find(l => l.startsWith("Time (LT)"));
+  if (!timeLine) return null;                      // not a forecast table
+
+  // Every number on the Time line is one column. Keep its hour and the character
+  // position where it ends. matchAll() finds every match; m.index = where it starts.
+  const cols = [...timeLine.matchAll(/\d+/g)].map(m => ({
+    hour: Number(m[0]),
+    end: m.index + m[0].length,
+  }));
+
+  const rows = {};
+  for (const line of lines) {
+    if (line.startsWith("$$")) break;             // "$$" marks the end of the product
+    // The row name is the words at the start of the line, up to the first double space.
+    // \S+ = a word, (?: \S+)* = more words, each after ONE space.
+    const m = line.match(/^\S+(?: \S+)*/);
+    if (!m || m[0] === "Date" || m[0] === "Time (LT)") continue;
+    const name = m[0];
+    // Cut each value out of its 6-character slot, which ends where its time ends.
+    rows[name] = cols.map(c => line.slice(Math.max(name.length, c.end - 6), c.end).trim());
+  }
+
+  // Join wind direction and speed into one row, e.g. "SE 12".
+  // "?." means "if this exists" so a missing row doesn't crash the page.
+  if (rows["Wind (mph)"]) {
+    rows["Wind"] = rows["Wind (mph)"].map((spd, i) =>
+      [rows["Wind Dir"]?.[i], spd].filter(Boolean).join(" "));
+  }
+  return { title, times: columnTimes(cols.map(c => c.hour), issuedIso), rows };
+}
+
+// Work out the day of each column. The Time line only gives hours (15, 21, 03 ...).
+// The first column is the 6-hour time closest to when the product was issued
+// (the 3:06 PM product starts at 3 PM), and the day moves forward each time the
+// hours pass midnight.
+// Trick: we store Alaska clock times as if they were UTC. That lets us do plain
+// arithmetic and always display with timeZone "UTC", with no time-zone math.
+function columnTimes(hours, issuedIso) {
+  // Read the issue time as Alaska clock parts (year, month, day, hour, minute).
+  // Intl.DateTimeFormat is the browser's built-in date formatter.
+  const p = {};
+  new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Anchorage", hourCycle: "h23",
+    year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric",
+  }).formatToParts(new Date(issuedIso)).forEach(x => { p[x.type] = Number(x.value); });
+
+  const issued = Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute);   // months count from 0
+  let t = Date.UTC(p.year, p.month - 1, p.day, hours[0]);
+  if (t < issued - 12 * HOUR) t += 24 * HOUR;     // e.g. issued 11 PM, first column 03 = tomorrow
+  if (t > issued + 12 * HOUR) t -= 24 * HOUR;     // e.g. issued 1 AM, first column 21 = yesterday
+  return hours.map((h, i) => {
+    if (i > 0) t += ((h - hours[i - 1] + 24) % 24) * HOUR;   // hours since the previous column
+    return new Date(t);
+  });
+}
+
+// Column time -> "Fri" and "3p". (h % 12 || 12) turns 0 into 12 and 15 into 3.
+const colDay = d => d.toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short" });
+const colHour = d => { const h = d.getUTCHours(); return (h % 12 || 12) + (h < 12 ? "a" : "p"); };
+
+// Turn a row of text values into numbers, skipping blanks.
+// Careful: in JavaScript Number("") is 0, so blanks must be dropped first.
+const nums = row => (row || []).filter(v => v !== "").map(Number).filter(Number.isFinite);
+const sum = list => list.reduce((total, v) => total + v, 0);
+const commas = n => Math.round(n).toLocaleString("en-US");      // 1500 -> "1,500"
+
+// "Turnagain Pass Low Elevations (500 to 1500 ft)", area "Turnagain Pass"
+//   -> { band: "Low", elev: "500 to 1,500 ft" }
+function bandLabel(title, area) {
+  const rest = title.slice(area.length).trim();             // "Low Elevations (500 to 1500 ft)"
+  const band = rest.replace(/\s*\(.*$/, "")                  // drop "(...)"  -> "Low Elevations"
+                   .replace(/\s*Elevations?$/, "");          // drop "Elevations" -> "Low"
+  const m = rest.match(/(\d+ to \d+ ft|above \d+ ft)\)\s*$/);   // the elevation range at the end
+  const elev = m ? m[1].replace(/\d{4,}/g, n => commas(Number(n))) : "";
+  return { band, elev };
+}
+
+// Rows in the 6-hour detail table: [name shown, row name in the AVG, optional formatter]
+const AVG_DETAIL_ROWS = [
+  ["Clouds (%)",        "Cloud Cover (%)"],
+  ["Temperature (°F)",  "Temperature"],
+  ["Low / high (°F)",   "Min/Max Temp"],
+  ["Wind (mph)",        "Wind"],
+  ["Gusts (mph)",       "Wind Gust (mph)"],
+  ["Precip chance (%)", "Precip Prob (%)"],
+  ["Precip type",       "Precip Type"],
+  ["Water, 6 hr (in)",  "6 Hour QPF"],
+  ["Snow, 6 hr (in)",   "6 Hour Snow"],
+  ["Snow level (ft)",   "Snow Level (kft)", v => commas(Number(v) * 1000)],   // kft -> ft
+];
+
+// The full 6-hour table for one band, laid out like the NWS product (times across).
+function buildAvgDetail(t) {
+  const table = el("table", "avg");
+  const head = el("tr");
+  head.appendChild(el("th"));                          // empty corner cell
+  for (const d of t.times) {
+    const th = el("th");
+    th.append(colDay(d), el("br"), colHour(d));        // two lines: "Fri" over "3p"
+    head.appendChild(th);
+  }
+  const thead = el("thead");
+  thead.appendChild(head);
+  table.appendChild(thead);
+
+  const tbody = el("tbody");
+  // [name, key, fmt] = "destructuring": unpack the three items of each row setting
+  for (const [name, key, fmt] of AVG_DETAIL_ROWS) {
+    const vals = t.rows[key];
+    if (!vals || vals.every(v => v === "")) continue;  // skip rows that are all blank (often gusts)
+    const tr = el("tr");
+    tr.appendChild(el("th", null, name));
+    for (const v of vals) {
+      const td = el("td", null, v === "" ? "" : (fmt ? fmt(v) : v));
+      if (key === "6 Hour Snow" && Number(v) > 0) td.className = "snow";   // bold any new snow
+      tr.appendChild(td);
+    }
+    tbody.appendChild(tr);
+  }
+  table.appendChild(tbody);
+  return table;
+}
+
+// One summary row per band: total snow and water, temperature range,
+// strongest wind, and snow level range over the whole forecast.
+function buildAvgSummaryRow(t, showArea) {
+  const r = t.rows;
+  const tr = el("tr");
+
+  // Elevation band name, with the elevation range under it in small grey text
+  const name = el("th", null, (showArea ? shortArea(t.area) + " " : "") + t.band);
+  name.appendChild(el("span", "sub", t.elev));
+  tr.appendChild(name);
+
+  // New snow (water). Flag rain, sleet or freezing rain if any column has it.
+  const snow = el("td");
+  snow.appendChild(el("span", "snow", sum(nums(r["6 Hour Snow"])).toFixed(1)));
+  snow.append(` (${sum(nums(r["6 Hour QPF"])).toFixed(2)})`);
+  if (/[RIZ]/.test((r["Precip Type"] || []).join(""))) snow.appendChild(el("span", "sub warn", "rain or mix at times"));
+  tr.appendChild(snow);
+
+  // Temperature range. \u00a0 is a "non-breaking space": it keeps "16 to 24" on one line.
+  const temps = nums(r["Temperature"]);
+  tr.appendChild(el("td", null, temps.length ? `${Math.min(...temps)}\u00a0to\u00a0${Math.max(...temps)}` : "—"));
+
+  // Strongest sustained wind ("max wind"), its direction, and the highest gust if any.
+  // "..." spreads a list into separate numbers so Math.max() can compare them.
+  const speeds = (r["Wind (mph)"] || []).map(v => (v === "" ? -1 : Number(v)));
+  const iMax = speeds.indexOf(Math.max(...speeds));
+  const gusts = nums(r["Wind Gust (mph)"]);
+  let wind = iMax >= 0 && speeds[iMax] >= 0 ? r["Wind"][iMax] : "—";
+  if (gusts.length) wind += `, gusts ${Math.max(...gusts)}`;
+  tr.appendChild(el("td", null, wind));
+
+  // Snow level range (the AVG gives thousands of feet; show feet)
+  const sl = nums(r["Snow Level (kft)"]).map(v => v * 1000);
+  const lo = Math.min(...sl), hi = Math.max(...sl);
+  tr.appendChild(el("td", null, !sl.length ? "—" : lo === hi ? commas(lo) : `${commas(lo)}\u00a0to\u00a0${commas(hi)}`));
+  return tr;
+}
+
+// Short area name, used only when a zone has two areas:
+// "Turnagain Pass" -> "Turnagain", "Girdwood Area" -> "Girdwood". Shorter names fit a phone.
+const shortArea = area => area.replace(/ (Area|Pass)$/, "");
+
+// The NWS mountain forecast part of one zone panel.
+function buildAvgSection(zone, tables, issuedIso) {
+  const sec = el("div");
+  sec.appendChild(el("p", "label", "NWS mountain forecast"));
+  if (tables.length === 0) {
+    sec.appendChild(el("div", "meta", "This zone wasn't found in the current NWS product."));
+    return sec;
+  }
+  const times = tables[0].times;
+  const first = times[0], last = times[times.length - 1];
+  sec.appendChild(el("div", "meta",
+    `Issued ${fmtTime(issuedIso)}. Totals cover ${colDay(first)} ${colHour(first)} to ${colDay(last)} ${colHour(last)}.`));
+
+  // Summary table: one row per elevation band
+  const table = el("table", "avg avg-sum");
+  const thead = el("thead"), hr = el("tr");
+  for (const h of ["Elevation", "New snow (water), in", "Temp, °F", "Max wind, mph", "Snow level, ft"]) {
+    hr.appendChild(el("th", null, h));
+  }
+  thead.appendChild(hr);
+  table.appendChild(thead);
+  const tbody = el("tbody");
+  const showArea = zone.avgAreas.length > 1;          // name the area only when a zone has two
+  tables.forEach(t => tbody.appendChild(buildAvgSummaryRow(t, showArea)));
+  table.appendChild(tbody);
+  const wrap = el("div", "table-wrap");
+  wrap.appendChild(table);
+  sec.appendChild(wrap);
+
+  // One fold-out 6-hour table per band
+  for (const t of tables) {
+    const det = el("details");
+    det.appendChild(el("summary", null,
+      `6-hour detail: ${showArea ? shortArea(t.area) + " " : ""}${t.band}, ${t.elev}`));
+    const w = el("div", "table-wrap");
+    w.appendChild(buildAvgDetail(t));
+    det.appendChild(w);
+    sec.appendChild(det);
+  }
+  return sec;
+}
+
+// ---------- Webcams ----------
+// CNFAIC saves a picture about every 30 minutes and names it by Alaska clock time:
+//   https://www.cnfaic.org/wx/camArchive/hatch_archive/hatch_2026-11-27_17-29.jpg
+// CNFAIC doesn't let other web pages read its LIST of saved pictures, but because
+// the names are predictable we can guess them: for each half hour, try the camera's
+// usual minute(s) until a picture loads. Pictures for a loop are only downloaded when
+// you press "Play loop", to keep the load on CNFAIC's server light.
+const CNFAIC_WX = "https://www.cnfaic.org/wx/";
+const HALF_HOUR = 30 * 60 * 1000;                 // in milliseconds
+const camTimers = new Set();                      // running loops, so Refresh can stop them
+
+// Build CNFAIC's picture name for one time, in Alaska clock time.
+// (Same Intl.DateTimeFormat trick as columnTimes() above; "2-digit" pads 7 -> "07".)
+function cnfaicArchiveUrl(cam, date) {
+  const p = {};
+  new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Anchorage", hourCycle: "h23",
+    year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
+  }).formatToParts(date).forEach(x => { p[x.type] = x.value; });
+  return `${CNFAIC_WX}camArchive/${cam.id}_archive/${cam.id}_${p.year}-${p.month}-${p.day}_${p.hour}-${p.minute}.jpg`;
+}
+
+// Start times of recent half hours, newest first.
+// Alaska is a whole number of hours from UTC, so UTC half hours line up with Alaska's.
+// Array.from({ length: n }, fn) makes a list of n items, calling fn for each position k.
+function recentSlots(count) {
+  const newest = Math.floor(Date.now() / HALF_HOUR) * HALF_HOUR;
+  return Array.from({ length: count }, (_, k) => newest - k * HALF_HOUR);
+}
+
+// Look for the picture a camera saved in one half hour. Tries each of its usual
+// minutes in turn. Resolves to { url, time }, or null if there isn't one.
+async function findCnfaicFrame(cam, slotStart) {
+  for (const m of cam.minutes) {
+    const time = new Date(slotStart + m * 60 * 1000);
+    if (time.getTime() > Date.now()) continue;    // that minute hasn't happened yet
+    const url = await tryImage(cnfaicArchiveUrl(cam, time));
+    if (url) return { url, time };
+  }
+  return null;
+}
+
+// Show the newest CNFAIC picture from the last 2 hours, so we know when it was taken.
+// If there isn't one, fall back to CNFAIC's "latest" picture and warn that it may be old
+// (for example, Sunburst's camera stopped sending pictures on Nov 23, 2026).
+async function showLatestCnfaic(cam, setImage, when) {
+  for (const slot of recentSlots(4)) {
+    const f = await findCnfaicFrame(cam, slot);
+    if (f) { setImage(f.url); when.textContent = fmtTime(f.time.toISOString()); return; }
+  }
+  setImage(`${CNFAIC_WX}camraw/${cam.id}_img.jpg?t=${Date.now()}`);
+  when.textContent = "No new picture in the last 2 hours. This one may be old.";
+  when.className = "warn";
+}
+
+// A link that opens in a new tab.
+function extLink(text, href) {
+  const a = el("a", null, text);
+  a.href = href; a.target = "_blank"; a.rel = "noopener";
+  return a;
+}
+
+// One webcam: picture, name, time, and buttons/links under it.
+function buildCamFigure(cam) {
+  const fig = el("figure", "cam");
+  const link = extLink("", "#");                  // tap the picture to open it full size
+  const img = el("img", "wx-img");
+  img.alt = cam.name + " webcam";
+  link.appendChild(img);
+  fig.appendChild(link);
+
+  const cap = el("figcaption");
+  cap.appendChild(el("b", null, cam.name));
+  const when = el("div", "meta", "Loading…");
+  cap.appendChild(when);
+  const controls = el("div", "controls");
+  cap.appendChild(controls);
+  fig.appendChild(cap);
+
+  const setImage = url => { img.src = url; link.href = url; };
+
+  if (cam.type === "511") {
+    // "?t=" plus the current time makes the browser fetch a fresh picture, not a saved copy.
+    setImage(`https://511.alaska.gov/map/Cctv/${cam.id}?t=${Date.now()}`);
+    when.textContent = "Time is printed on the picture.";
+    controls.appendChild(extLink("Alaska 511 →", "https://511.alaska.gov/cctv"));
+    return fig;
+  }
+
+  // CNFAIC camera
+  showLatestCnfaic(cam, setImage, when);
+  const btn = el("button", null, "Play loop");
+  btn.type = "button";
+  controls.appendChild(btn);
+  controls.appendChild(extLink("CNFAIC →", `${CNFAIC_WX}wx_site.php?site=${cam.page}`));
+
+  // Loop of the last 6 hours (up to 12 pictures). These variables are remembered
+  // between button presses (a "closure"), like a Static variable in a CRBasic Sub.
+  let frames = null, timer = null, i = 0, hold = 0;
+  const show = k => {
+    setImage(frames[k].url);
+    when.textContent = `${fmtTime(frames[k].time.toISOString())} (${k + 1} of ${frames.length})`;
+  };
+  const stop = () => {
+    clearInterval(timer); camTimers.delete(timer); timer = null;
+    btn.textContent = "Play loop";
+    show(frames.length - 1);                       // back to the newest picture
+  };
+  btn.onclick = async () => {
+    if (timer) { stop(); return; }
+    if (!frames) {
+      btn.disabled = true; btn.textContent = "Loading…";
+      const found = await Promise.all(recentSlots(12).map(slot => findCnfaicFrame(cam, slot)));
+      frames = found.filter(Boolean).reverse();    // drop the misses, put oldest first
+      btn.disabled = false;
+      if (frames.length < 2) {
+        frames = null;
+        btn.textContent = "No recent pictures";
+        btn.disabled = true;
+        return;
+      }
+    }
+    i = 0; hold = 0; show(0);
+    timer = setInterval(() => {
+      if (i === frames.length - 1 && hold < 3) { hold++; return; }   // linger on the newest
+      hold = 0;
+      i = (i + 1) % frames.length;
+      show(i);
+    }, 600);
+    camTimers.add(timer);
+    btn.textContent = "Stop";
+  };
+  return fig;
+}
+
+// The webcam part of one zone panel.
+function buildCamSection(zone) {
+  const sec = el("div", "zone-part");
+  sec.appendChild(el("p", "label", "Webcams"));
+  if (!zone.cams || zone.cams.length === 0) {
+    sec.appendChild(el("div", "meta", "No webcams picked for this zone yet."));
+    return sec;
+  }
+  const grid = el("div", "cam-grid");
+  zone.cams.forEach(cam => grid.appendChild(buildCamFigure(cam)));
+  sec.appendChild(grid);
+  return sec;
+}
+
+// Build one panel per zone (same order as the avalanche cards). Each panel has a
+// spot for the NWS forecast (filled in when the AVG arrives) and the webcams.
+// Weather stations and SNOTEL graphs will be added here later.
+async function loadZoneWeather(avgRequest) {
+  const box = document.getElementById("zone-wx");
+  camTimers.forEach(t => clearInterval(t));        // stop any loops from before a Refresh
+  camTimers.clear();
+  box.replaceChildren();
+  const avgBoxes = ZONES.map(zone => {
+    const p = el("div", "panel");
+    p.appendChild(el("h3", null, zone.label));
+    const avgBox = el("div");
+    avgBox.appendChild(el("div", "meta", "Loading the NWS mountain forecast…"));
+    p.appendChild(avgBox);
+    p.appendChild(buildCamSection(zone));
+    box.appendChild(p);
+    return avgBox;
+  });
+  try {
+    const prod = await avgRequest;
+    const tables = splitAvgTables(prod.productText, prod.issuanceTime);
+    ZONES.forEach((zone, i) => {
+      const mine = [];
+      for (const area of zone.avgAreas) {
+        // Tables whose title starts with this area's name, e.g. "Turnagain Pass ..."
+        // {...t, ...} copies the table and adds the band name, elevation and area to it.
+        const found = tables.filter(t => t.title.startsWith(area + " "))
+                            .map(t => ({ ...t, ...bandLabel(t.title, area), area }));
+        mine.push(...found.reverse());   // highest band first, like the danger ratings
+      }
+      avgBoxes[i].replaceChildren(buildAvgSection(zone, mine, prod.issuanceTime));
+    });
+  } catch (e) {
+    avgBoxes.forEach(b => b.replaceChildren(
+      el("div", "error", "Couldn't load the NWS mountain forecast (" + e.message + ").")));
+  }
+}
+
+function loadWeather() {
+  // Download the AVG once; the regional summary and the zone tables both use it.
+  const avgRequest = getNwsProduct("AVG");
+  // These run side by side; each one handles its own errors.
+  loadAvg(avgRequest); loadAfd(); loadIrLoop(); loadUpperAir();
+  loadZoneWeather(avgRequest);
+}
+
+// Hook up the Refresh button, then run once now.
+document.getElementById("refresh").addEventListener("click", () => { loadAll(); loadWeather(); });
+loadAll();
+loadWeather();
+</script>
+</body>
+</html>
