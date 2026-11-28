@@ -368,6 +368,9 @@ const ZONES = [
 //   Find stations on the NRCS map: https://www.nrcs.usda.gov/resources/data-and-reports/snow-and-water-interactive-map
 //   Each station's own page: https://wcc.sc.egov.usda.gov/nwcc/site?sitenum=<number>
 //   Indian Pass doesn't measure SWE, so it shows snow depth and temperature only.
+//   Tincan is a SNOLITE site (network "SNTLT"): NRCS's smaller station with a
+//   snow depth sensor and a thermometer but no snow pillow, so it has no SWE either.
+//   Its temperature arrives in patches (about half the hours), so its temp line has gaps.
 const WX_ZONES = [
   { label: "Hatcher Pass",
     avgAreas: ["Hatcher Pass"],
@@ -424,6 +427,7 @@ const WX_ZONES = [
     ],
     snotel: [
       { triplet: "954:AK:SNTL",  name: "Turnagain Pass",     elev: 1860 },
+      { triplet: "1328:AK:SNTLT", name: "Tincan (SNOLITE)",  elev: 3370 },
     ] },
   { label: "Summit Lake",
     avgAreas: ["Summit Lake"],
@@ -1615,6 +1619,23 @@ function signed(v, decimals) {
 // Download the past week for every SNOTEL station listed in WX_ZONES.
 // Returns { start, end, stations } where stations["1091:AK:SNTL"].SNWD is a list
 // of readings like { t: <time>, v: 32 }, oldest first.
+// Hourly SNOTEL data is provisional (not checked by a person yet), and sensors
+// sometimes send a wild value: Tincan sent -39°F and 52°F in a week of 19 to 34°F.
+// A "spike" is a reading that is far ABOVE both of its neighbors, or far BELOW
+// both. A real warm-up or cool-down sits between its neighbors, so it is kept.
+// Like a range check on a sensor in a CRBasic program, but judged against the
+// readings on either side instead of fixed limits.
+const SPIKE_LIMIT = { TOBS: 15, SNWD: 10 };   // °F for temperature, inches for snow depth
+function dropSpikes(pts, limit) {
+  return pts.filter((p, i) => {
+    const before = pts[i - 1], after = pts[i + 1];
+    if (!before || !after) return true;            // first and last readings: nothing to compare
+    const up = p.v - before.v > limit && p.v - after.v > limit;
+    const down = before.v - p.v > limit && after.v - p.v > limit;
+    return !(up || down);                           // keep it unless it's a spike
+  });
+}
+
 async function getSnotel() {
   // "This hour" in Alaska standard time: now minus 9 hours, rounded down to the hour.
   const end = Math.floor((Date.now() - 9 * HOUR) / HOUR) * HOUR;
@@ -1634,10 +1655,12 @@ async function getSnotel() {
   for (const st of json) {
     const byElement = stations[st.stationTriplet] = {};
     for (const series of st.data || []) {
-      byElement[series.stationElement.elementCode] = (series.values || [])
+      const code = series.stationElement.elementCode;
+      const pts = (series.values || [])
         .filter(x => typeof x.value === "number")          // skip missing hours
         .map(x => ({ t: awdbTime(x.date), v: x.value }))
         .sort((a, b) => a.t - b.t);                         // oldest first
+      byElement[code] = SPIKE_LIMIT[code] ? dropSpikes(pts, SPIKE_LIMIT[code]) : pts;
     }
   }
   return { start, end, stations };
@@ -1824,7 +1847,12 @@ function buildSnotelSection(zone, snotel, box) {
     const parts = [];
     if (depth) parts.push(`${Math.round(depth.v)} in of snow (${signed(depth.v - first(d.SNWD).v, 0)} in this week)`);
     if (swe) parts.push(`SWE ${swe.v.toFixed(1)} in (${signed(swe.v - first(d.WTEQ).v, 1)})`);
-    if (temp) parts.push(`${Math.round(temp.v)}°F`);
+    if (temp) {
+      // If the temperature is older than the snow depth (Tincan sends it in patches),
+      // say when it's from, so it isn't mistaken for the latest reading.
+      const stale = depth && depth.t - temp.t > 2 * HOUR;
+      parts.push(`${Math.round(temp.v)}°F` + (stale ? ` (at ${snoTime(temp.t)})` : ""));
+    }
     const line = el("div", "snotel-now");
     if (zone.snotel.length > 1) line.appendChild(el("span", "key s" + (i + 1)));   // matches the chart line
     line.appendChild(el("b", null, st.name));
