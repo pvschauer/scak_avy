@@ -10,7 +10,9 @@ browser each time the page opens:
 
 - Avalanche danger, problems and bottom line from the
   [Chugach Avalanche Center (CNFAIC)](https://www.cnfaic.org) and the
-  [Hatcher Pass Avalanche Center (HPAC)](https://hpavalanche.org), through the avalanche.org public API
+  [Hatcher Pass Avalanche Center (HPAC)](https://hpavalanche.org), through the avalanche.org public API.
+  At the bottom of the page, one card per zone has the rest of each forecast: the forecasters'
+  discussion of each avalanche problem (with any photo), their general discussion, and weather.
 - NWS Anchorage Area Forecast Discussion and Avalanche Weather Guidance (mountain forecast
   by elevation band, with 48-hour new snow and water totals)
 - Weather station readings: a current conditions table, then a week of temperature,
@@ -25,8 +27,9 @@ browser each time the page opens:
 - Webcams from CNFAIC and the [Alaska DOT&PF road weather site](https://roadweather.alaska.gov),
   each with a picture loop (CNFAIC: last 6 hours; DOT: last 12 hours, one picture per hour).
   Tap a DOT picture to step through every camera view at that site. Alyeska Resort's
-  webcams and Borealis Broadband's Arctic Valley camera (newest picture only; Arctic Valley
-  links to its 24-hour loop on [Windy.com](https://www.windy.com/webcams/1668451794)).
+  webcams and Borealis Broadband's Arctic Valley camera show the newest picture only. Where
+  [Windy.com](https://www.windy.com/webcams/1668451794) keeps a 24-hour loop of one of them
+  (Arctic Valley, and Alyeska's Top and Base of Glacier Bowl Express), the picture has a link to it.
 - SNOTEL snow depth, SWE (snow water equivalent) and temperature charts from USDA NRCS (past 7 days, hourly)
 - Avalanche observations: buttons that open CNFAIC's and HPAC's observation pages on the
   past week. The page also has its own map and per-zone cards with "Read" check boxes,
@@ -57,8 +60,8 @@ Run `git pull` before you edit, so your copy has its latest files.
   observations stop updating, check the Actions tab and turn it back on.
 
 Below the avalanche cards, each card folds up to its title: tap the title to open or fold
-it. At first only the mountain weather summary and the satellite loops are open; after that,
-each browser remembers what you opened.
+it. At first only the mountain weather summary is open; after that, each browser remembers
+what you opened.
 
 This page is an unofficial summary. Always read the full forecast from the avalanche
 center before you go.

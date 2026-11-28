@@ -13,8 +13,11 @@
          separately): webcams, NWS mountain forecast, weather stations (a week of
          graphs and a wind rose, like the CNFAIC station pages), SNOTEL graphs
          (snow depth, SWE, air temperature)
-      4. Avalanche observations from the past 7 days: a map, then each zone's
-         observations, with a "Read" check box on each one
+      4. Avalanche observations: buttons to the CNFAIC and HPAC observation pages, on
+         the past week. (If avalanche.org ever allows the copy, a map and each zone's
+         observations from the past 7 days, with a "Read" check box on each one.)
+      5. Avalanche forecast discussions: one card per zone, side by side like the
+         cards at the top, with the rest of each forecast (problems, discussion, weather)
 
   How it is built (three parts, like sections of a CRBasic program):
     1. <style>  : how things LOOK (colors, spacing). Like a display/format setting.
@@ -121,7 +124,7 @@
   a { color: var(--link); }
 
   /* The grid: as many 280px-wide columns as fit. 4 across on a laptop, 1 on a phone. */
-  #zones {
+  #zones, #discussions {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
     gap: 14px;
@@ -169,6 +172,11 @@
   .problem-text { min-width: 0; }
   .problem-name { font-weight: 700; }
   .problem-detail { color: var(--muted); font-size: 0.85rem; }
+
+  /* Forecast discussion cards (bottom of the page): a photo the forecasters attached to a problem */
+  .disc-photo { margin: 8px 0 0; }
+  .disc-photo img { width: 100%; height: auto; display: block; border-radius: 6px; }
+  .disc-photo figcaption { margin-top: 4px; }
 
   .bottom-line p { margin: 0 0 8px; }
   .bottom-line p:last-child { margin-bottom: 0; }
@@ -416,7 +424,7 @@
     <div class="panel" id="afd-panel" data-fold="afd"><h3>NWS Forecast Discussion (Southcentral)</h3><div class="meta">Loading…</div></div>
 
     <!-- 3. GOES-West satellite loops: GeoColor, then infrared, one under the other -->
-    <div class="panel" data-fold="satellite" data-open>
+    <div class="panel" data-fold="satellite">
       <h3>Satellite loops (GOES-West)</h3>
       <div class="sat-stack">
         <figure>
@@ -505,6 +513,15 @@
     <div id="obs-zones"></div>
   </section>
 
+  <!-- FORECAST DISCUSSIONS: one card per avalanche zone, side by side like the cards
+       at the top. Filled in by loadAll() from the same forecasts. -->
+  <section class="wx" aria-label="Avalanche forecast discussions" data-fold="discussions">
+    <h2 class="wx-title">Avalanche forecast discussions</h2>
+    <div class="meta">The rest of each zone's current forecast, after the bottom line: what the forecasters wrote
+      about each avalanche problem, their discussion, and the weather.</div>
+    <div id="discussions"></div>
+  </section>
+
   <!-- Full-size viewer for DOT road weather cameras: step through every view at a camera site, or play a loop -->
   <dialog id="viewer" aria-label="Webcam viewer">
     <div class="viewer-bar">
@@ -589,7 +606,8 @@ const ZONES = [
 //     view    = which camera view at that site (0, 1, 2, ...), as in .../cameras/<view>
 //     DOT keeps about 24 hours of pictures for each view, so these get a loop too.
 //   type "img": any other webcam that is just one picture at a fixed address
-//     (Alyeska's, Borealis Broadband's Arctic Valley camera). No history here, so no loop.
+//     (Alyeska's, Borealis Broadband's Arctic Valley camera). No history here, so no loop
+//     on this page; some link to a loop that Windy.com keeps instead.
 //     url    = the picture
 //     page   = the page it comes from; source = that site's name, for its link
 //     when   = (optional) what to say about the picture's time
@@ -663,13 +681,20 @@ const WX_ZONES = [
       { copy: "alyeska_summit", name: "Alyeska Summit", elev: 3664,
         link: "https://wxstns.net/wxstns/aknet/ALYSUM.html" },
     ],
-    cams: [   // Alyeska Resort's own webcams (https://www.alyeskaresort.com/webcams/)
-      { type: "img", url: "https://www.alyeskaresort.com/webcamsfolder/TopGBX.jpg",    name: "Top of Glacier Bowl Express" },
+    // Alyeska Resort's own webcams (https://www.alyeskaresort.com/webcams/).
+    // Windy.com saves pictures from two of them, so those two link to Windy's 24-hour loop,
+    // like Arctic Valley. Matched Nov 28, 2026: Windy's "Alyeska > South" names Base6.jpg
+    // as its source; "Alyeska > North-east" shows the same lift tower and terminal as TopGBX.jpg.
+    // (Windy's "Alyeska > West" is probably Turnagain Arm, but that couldn't be checked at night.)
+    cams: [
+      { type: "img", url: "https://www.alyeskaresort.com/webcamsfolder/TopGBX.jpg",    name: "Top of Glacier Bowl Express",
+        loop: ["24-hour loop on Windy", "https://www.windy.com/webcams/1715407147"] },
       { type: "img", url: "https://www.alyeskaresort.com/webcamsfolder/Chair4_4.jpg",  name: "Max's Mountain" },
       { type: "img", url: "https://www.alyeskaresort.com/webcamsfolder/TramUpper.jpg", name: "Upper Tram" },
       { type: "img", url: "https://www.alyeskaresort.com/webcamsfolder/NorthFace.jpg", name: "The North Face" },
       { type: "img", url: "https://www.alyeskaresort.com/webcamsfolder/Mombo.jpg",     name: "Denali view" },
-      { type: "img", url: "https://www.alyeskaresort.com/webcamsfolder/Base6.jpg",     name: "Base of Glacier Bowl Express" },
+      { type: "img", url: "https://www.alyeskaresort.com/webcamsfolder/Base6.jpg",     name: "Base of Glacier Bowl Express",
+        loop: ["24-hour loop on Windy", "https://www.windy.com/webcams/1705035340"] },
       { type: "img", url: "https://www.alyeskaresort.com/webcamsfolder/Turnagain.jpg", name: "Turnagain Arm" },
     ],
     camLinks: [
@@ -762,7 +787,7 @@ function el(tag, cls, text) {
 // ---------- Fold-up cards ----------
 // Each card marked data-fold="<name>" folds up to just its title when you tap the
 // title, and opens again with another tap. Paul's starting setup (Nov 28, 2026):
-// the mountain weather summary and satellite loops open, everything else folded.
+// only the mountain weather summary open, everything else folded.
 // The avalanche cards at the top don't fold. Each browser then remembers what you
 // opened or folded (saved as { name: true/false }, like the station check boxes).
 // (loadSaved and save are in the Observations part further down.)
@@ -831,8 +856,11 @@ function htmlToParagraphs(html) {
   const box = el("div", "bottom-line");
   if (!html) { box.appendChild(el("p", "meta", "No bottom line in this product.")); return box; }
   const doc = new DOMParser().parseFromString(html, "text/html");
-  // Find paragraphs; if there are none, treat the whole thing as one paragraph.
-  let blocks = Array.from(doc.body.querySelectorAll("p, li"));
+  // Find paragraphs, list items and headings; if there are none, treat the whole
+  // thing as one paragraph. A paragraph inside a list item is skipped, because the
+  // list item's text already includes it (otherwise it would show twice).
+  let blocks = Array.from(doc.body.querySelectorAll("p, li, h1, h2, h3, h4, h5, h6"))
+    .filter(b => !(b.tagName === "P" && b.closest("li")));
   if (blocks.length === 0) blocks = [doc.body];
   for (const b of blocks) {
     const t = b.textContent.trim();
@@ -1021,6 +1049,100 @@ function buildErrorCard(zone, err) {
   return card;
 }
 
+// =====================================================================
+// FORECAST DISCUSSION CARD  (bottom of the page, one per zone)
+// The parts of the forecast the card at the top leaves out. In the avalanche.org
+// forecast these are (all written as web-page text, "HTML"):
+//   forecast_avalanche_problems[].discussion = what the forecasters say about each problem
+//   forecast_avalanche_problems[].media      = a photo for that problem (optional)
+//   hazard_discussion                        = their general discussion (recent
+//                                              avalanches, snowpack...)
+//   weather_discussion                       = weather
+// Any part that's empty in today's forecast is left out.
+// =====================================================================
+
+// Is there any real text in this HTML? (Strips the tags and spaces, like the
+// paragraph helper above, and checks what's left.)
+function hasText(html) {
+  if (!html) return false;
+  return new DOMParser().parseFromString(html, "text/html").body.textContent.trim() !== "";
+}
+
+// One labeled section, e.g. "Forecast discussion" and its paragraphs.
+function discussionSection(label, html) {
+  const sec = el("div", "section");
+  sec.appendChild(el("p", "label", label));
+  sec.appendChild(htmlToParagraphs(html));
+  return sec;
+}
+
+function buildDiscussionCard(zone, fc) {
+  const card = el("article", "card");
+
+  // --- Header: same as the card at the top ---
+  const head = el("div", "card-head");
+  head.appendChild(el("h2", "zone-name", zone.label));
+  head.appendChild(el("div", "center", fc.avalanche_center?.name || zone.center));
+  card.appendChild(head);
+
+  let added = 0;                                  // how many sections had text
+
+  // --- Each avalanche problem, primary problem first ---
+  const problems = (fc.forecast_avalanche_problems || [])
+    .slice()
+    .sort((a, b) => (a.rank || 99) - (b.rank || 99));
+  problems.forEach((p, i) => {
+    if (!hasText(p.discussion)) return;           // "return" here = skip to the next problem
+    const sec = discussionSection(`Problem ${i + 1}: ${p.name || "Unnamed problem"}`, p.discussion);
+    // A photo, if the forecasters attached one. "?." means "only if it exists".
+    const photo = p.media?.type === "image" ? (p.media.url?.medium || p.media.url?.large) : null;
+    if (typeof photo === "string" && photo.startsWith("https://")) {   // secure addresses only
+      const fig = el("figure", "disc-photo");
+      const a = el("a");                          // tap the photo to open the large one
+      a.href = (typeof p.media.url.large === "string" && p.media.url.large.startsWith("https://"))
+        ? p.media.url.large : photo;
+      a.target = "_blank"; a.rel = "noopener";
+      const img = el("img");
+      img.src = photo;
+      img.alt = p.media.title || "Photo for this avalanche problem";
+      img.loading = "lazy";
+      img.onerror = () => fig.remove();           // hide it if the picture fails
+      a.appendChild(img);
+      fig.appendChild(a);
+      // The caption is HTML too; keep only its text.
+      if (hasText(p.media.caption)) {
+        const cap = new DOMParser().parseFromString(p.media.caption, "text/html").body.textContent.trim();
+        fig.appendChild(el("figcaption", "meta", cap));
+      }
+      sec.appendChild(fig);
+    }
+    card.appendChild(sec);
+    added++;
+  });
+
+  // --- General discussion and weather ---
+  if (hasText(fc.hazard_discussion)) { card.appendChild(discussionSection("Forecast discussion", fc.hazard_discussion)); added++; }
+  if (hasText(fc.weather_discussion)) { card.appendChild(discussionSection("Weather", fc.weather_discussion)); added++; }
+
+  if (added === 0) {
+    card.appendChild(el("div", "section meta", "No discussion in today's forecast. The bottom line is in the card at the top."));
+  }
+
+  // --- Issued / link, like the card at the top ---
+  const meta = el("div", "section meta");
+  meta.appendChild(el("div", null, "Issued: " + fmtTime(fc.published_time) +
+                                   (fc.author ? " by " + fc.author : "")));
+  const zoneUrl = fc.forecast_zone?.[0]?.url;
+  if (zoneUrl && zoneUrl.startsWith("https://")) {
+    const a = el("a", null, "Read the full forecast →");
+    a.href = zoneUrl; a.target = "_blank"; a.rel = "noopener";
+    meta.appendChild(a);
+  }
+  card.appendChild(meta);
+
+  return card;
+}
+
 
 // =====================================================================
 // MAIN PROGRAM  (runs when the page opens, and when you press Refresh)
@@ -1040,6 +1162,15 @@ async function loadAll() {
     const zone = ZONES[i];
     box.appendChild(r.status === "fulfilled" ? buildCard(zone, r.value)
                                              : buildErrorCard(zone, r.reason));
+  });
+
+  // The forecast discussion cards at the bottom use the same forecasts (no second download).
+  const disc = document.getElementById("discussions");
+  disc.replaceChildren();
+  results.forEach((r, i) => {
+    const zone = ZONES[i];
+    disc.appendChild(r.status === "fulfilled" ? buildDiscussionCard(zone, r.value)
+                                              : buildErrorCard(zone, r.reason));
   });
 
   status.textContent = "Updated " + fmtTime(new Date().toISOString());
