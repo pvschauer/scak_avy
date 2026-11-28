@@ -57,5 +57,9 @@ Run `git pull` before you edit, so your copy has its latest files.
 - GitHub can turn off scheduled jobs on a repository with no activity for 60 days. If the
   observations stop updating, check the Actions tab and turn it back on.
 
+Below the avalanche cards, each card folds up to its title: tap the title to open or fold
+it. At first only the mountain weather summary and the satellite loops are open; after that,
+each browser remembers what you opened.
+
 This page is an unofficial summary. Always read the full forecast from the avalanche
 center before you go.

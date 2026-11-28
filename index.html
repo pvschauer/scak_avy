@@ -6,8 +6,9 @@
     One self-contained web page. Double-click it and it opens in your browser.
     Every time it opens (or you press "Refresh"), it pulls the latest data and draws:
       1. Zone cards: avalanche danger, problems and bottom line for four zones
-      2. Regional weather: NWS forecast discussion, mountain weather summary,
-         satellite loops (GeoColor and infrared), surface maps, upper-air maps
+      2. Regional weather: mountain weather summary, NWS forecast discussion,
+         satellite loops (GeoColor and infrared), surface maps, upper-air maps.
+         Most cards below the avalanche cards fold up: tap a card's title to fold or open it.
       3. Zone weather, one full-width card per zone (Girdwood and Turnagain Pass
          separately): webcams, NWS mountain forecast, weather stations (a week of
          graphs and a wind rose, like the CNFAIC station pages), SNOTEL graphs
@@ -183,6 +184,14 @@
     padding: 12px 14px; min-width: 0;
   }
   .panel h3 { font-size: 1rem; margin: 0 0 2px; }
+  /* Fold-up cards: tap a card's title to fold it to just the title, or open it again.
+     The arrow points down when open, right when folded. */
+  .fold-head { cursor: pointer; display: flex; align-items: center; gap: 8px; user-select: none; }
+  .fold-head::before { content: "\25BE"; color: var(--muted); width: 1em; flex: none; }  /* ▾ */
+  .folded > .fold-head::before { content: "\25B8"; }                                      /* ▸ */
+  .folded > .fold-head { margin-bottom: 0; }
+  /* "!important" beats other rules that give a card's pieces their own display style */
+  [data-fold].folded > :not(.fold-head) { display: none !important; }
   .panel .meta { margin-bottom: 8px; }
   .wx-text { max-width: 75ch; }                 /* keep lines a comfortable reading width */
   .wx-text p { margin: 0 0 10px; }
@@ -401,14 +410,14 @@
   <section class="wx" aria-label="Regional weather">
     <h2 class="wx-title">Regional weather</h2>
 
-    <!-- 1. NWS Area Forecast Discussion, cleaned up -->
-    <div class="panel" id="afd-panel"><h3>NWS Forecast Discussion (Southcentral)</h3><div class="meta">Loading…</div></div>
+    <!-- 1. NWS mountain weather summary (from the Avalanche Weather Guidance product). First, open (Paul, Nov 28, 2026) -->
+    <div class="panel" id="avg-panel" data-fold="avg" data-open><h3>Mountain weather summary</h3><div class="meta">Loading…</div></div>
 
-    <!-- 2. NWS mountain weather summary (from the Avalanche Weather Guidance product) -->
-    <div class="panel" id="avg-panel"><h3>Mountain weather summary</h3><div class="meta">Loading…</div></div>
+    <!-- 2. NWS Area Forecast Discussion, cleaned up. Folded at first -->
+    <div class="panel" id="afd-panel" data-fold="afd"><h3>NWS Forecast Discussion (Southcentral)</h3><div class="meta">Loading…</div></div>
 
     <!-- 3. GOES-West satellite loops: GeoColor, then infrared, one under the other -->
-    <div class="panel">
+    <div class="panel" data-fold="satellite" data-open>
       <h3>Satellite loops (GOES-West)</h3>
       <div class="sat-stack">
         <figure>
@@ -435,7 +444,7 @@
     </div>
 
     <!-- 4. Surface maps: OPC North Pacific, then NWS Alaska analyses and forecasts in tabs -->
-    <div class="panel">
+    <div class="panel" data-fold="surface">
       <h3>Surface maps</h3>
       <div class="sfc-stack">
         <figure>
@@ -456,7 +465,7 @@
     </div>
 
     <!-- 5. Upper-air maps, one under the other: 300 mb (highest) at the top, down to 850 mb -->
-    <div class="panel">
+    <div class="panel" data-fold="upper-air">
       <h3>Upper-air maps (satellite + observations + GFS analysis)</h3>
       <div class="ua-grid" id="ua-grid"></div>
       <div class="meta">Source: <a href="https://a.atmos.washington.edu/~ovens/loops/" target="_blank" rel="noopener">University of Washington Atmospheric Sciences</a>. Updated every 3 hours. Play loop shows the last 24 hours.</div>
@@ -471,7 +480,8 @@
   <!-- ZONE WEATHER: one panel per zone, filled in by the script -->
   <section class="wx" aria-label="Zone weather">
     <h2 class="wx-title">Zone weather</h2>
-    <div class="meta">
+    <details class="meta">
+      <summary>About these webcams, forecasts and readings</summary>
       Webcams from <a href="https://www.cnfaic.org/weather/" target="_blank" rel="noopener">CNFAIC</a> and
       <a href="https://roadweather.alaska.gov" target="_blank" rel="noopener">Alaska DOT&amp;PF road weather</a>. Play loop shows the last
       6 hours (CNFAIC) or 12 hours (DOT). Tap a DOT picture to see it full size and step through every view at that camera site.
@@ -481,12 +491,12 @@
       Weather station readings come from NWS (hourly, about 1 to 2 hours behind).
       SNOTEL readings come from <a href="https://www.nrcs.usda.gov/resources/data-and-reports/snow-and-water-interactive-map" target="_blank" rel="noopener">NRCS</a>
       (hourly, provisional). SWE = snow water equivalent. Point at or tap a chart to read values.
-    </div>
+    </details>
     <div class="zone-wx-grid" id="zone-wx"></div>
   </section>
 
   <!-- AVALANCHE OBSERVATIONS: a map, then one panel per zone. Filled in by the script. -->
-  <section class="wx" aria-label="Avalanche observations">
+  <section class="wx" aria-label="Avalanche observations" data-fold="observations">
     <h2 class="wx-title" id="obs-title">Avalanche observations</h2>
     <div class="meta" id="obs-meta">Loading observations…</div>
     <div class="panel" id="obs-map-panel">
@@ -749,6 +759,51 @@ function el(tag, cls, text) {
   if (text !== undefined && text !== null) node.textContent = text;
   return node;
 }
+
+// ---------- Fold-up cards ----------
+// Each card marked data-fold="<name>" folds up to just its title when you tap the
+// title, and opens again with another tap. Paul's starting setup (Nov 28, 2026):
+// the mountain weather summary and satellite loops open, everything else folded.
+// The avalanche cards at the top don't fold. Each browser then remembers what you
+// opened or folded (saved as { name: true/false }, like the station check boxes).
+// (loadSaved and save are in the Observations part further down.)
+const FOLD_KEY = "scak-open-cards";
+function setupFold(card, name, openAtFirst) {
+  card.dataset.fold = name;
+  const head = card.firstElementChild;           // the card's title (its first piece)
+  head.classList.add("fold-head");
+  head.tabIndex = 0;                             // reachable with the Tab key
+  head.setAttribute("role", "button");
+  const saved = loadSaved(FOLD_KEY, {});
+  setFolded(card, !(name in saved ? saved[name] : openAtFirst));
+}
+function setFolded(card, folded) {
+  card.classList.toggle("folded", folded);
+  card.firstElementChild.setAttribute("aria-expanded", !folded);
+}
+function toggleFold(head) {
+  const card = head.parentElement;
+  const open = card.classList.contains("folded"); // folded now = about to open
+  setFolded(card, !open);
+  const saved = loadSaved(FOLD_KEY, {});
+  saved[card.dataset.fold] = open;
+  save(FOLD_KEY, saved);
+  if (open) {
+    // Charts drawn while folded had no width to measure, so draw them again now,
+    // and tell the observations map (if there is one) that it has room.
+    chartDrawers.forEach(draw => draw());
+    if (obsState.map) obsState.map.invalidateSize();
+  }
+}
+// One listener for the whole page ("event delegation"): any tap on a card title.
+document.addEventListener("click", ev => {
+  const head = ev.target.closest(".fold-head");
+  if (head && !ev.target.closest("a, button, input")) toggleFold(head);
+});
+document.addEventListener("keydown", ev => {
+  const head = ev.target.closest && ev.target.closest(".fold-head");
+  if (head && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); toggleFold(head); }
+});
 
 // Turn a danger number into a safe whole number from 0 to 5.
 // The API uses -1 (or missing) for "no rating", so anything outside 1-5 becomes 0.
@@ -2860,6 +2915,7 @@ async function loadZoneWeather(avgRequest) {
   for (const zone of WX_ZONES) {
     const p = el("div", "panel");
     p.appendChild(el("h3", null, zone.label));
+    setupFold(p, "zone: " + zone.label, false);    // folded at first (tap the name to open)
 
     p.appendChild(buildCamSection(zone));          // 1. webcams
 
@@ -3302,7 +3358,9 @@ function loadWeather() {
   loadZoneWeather(avgRequest);
 }
 
-// Hook up the Refresh button, then run once now.
+// Set up the fold-up cards written in the HTML above (data-fold), then hook up
+// the Refresh button, then run once now.
+document.querySelectorAll("[data-fold]").forEach(card => setupFold(card, card.dataset.fold, card.hasAttribute("data-open")));
 document.getElementById("refresh").addEventListener("click", () => { loadAll(); loadWeather(); loadObservations(); });
 loadAll();
 loadWeather();
