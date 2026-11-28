@@ -16,7 +16,7 @@
       4. Avalanche observations: buttons to the CNFAIC and HPAC observation pages, on
          the past week. (If avalanche.org ever allows the copy, a map and each zone's
          observations from the past 7 days, with a "Read" check box on each one.)
-      5. Avalanche forecast discussions: one card per zone, side by side like the
+      5. Avalanche forecast: one card per zone, side by side like the
          cards at the top, with the rest of each forecast (problems, discussion, weather)
 
   How it is built (three parts, like sections of a CRBasic program):
@@ -520,10 +520,10 @@
     <div id="obs-zones"></div>
   </section>
 
-  <!-- FORECAST DISCUSSIONS: one card per avalanche zone, side by side like the cards
+  <!-- AVALANCHE FORECAST: one card per avalanche zone, side by side like the cards
        at the top. Filled in by loadAll() from the same forecasts. -->
-  <section class="wx" aria-label="Avalanche forecast discussions" data-fold="discussions">
-    <h2 class="wx-title">Avalanche forecast discussions</h2>
+  <section class="wx" aria-label="Avalanche forecast" data-fold="discussions">
+    <h2 class="wx-title">Avalanche forecast</h2>
     <div class="meta">The rest of each zone's current forecast, after the bottom line: what the forecasters wrote
       about each avalanche problem, their discussion, and the weather.</div>
     <div id="discussions"></div>
