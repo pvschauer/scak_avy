@@ -176,12 +176,12 @@
   .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; font-size: 0.85rem; }
 
   /* ---------- ZONE WEATHER SECTION ---------- */
+  /* One zone per row, full width, on every screen size (Paul's choice, Nov 27, 2026) */
   .zone-wx-grid { display: grid; gap: 14px; align-items: start; }
-  /* 1 column on a phone; 2 x 2 on a screen at least 900px wide ("media query") */
-  @media (min-width: 900px) { .zone-wx-grid { grid-template-columns: 1fr 1fr; } }
   .table-wrap { overflow-x: auto; margin: 4px 0; }   /* wide tables scroll sideways on a phone */
   table.avg { border-collapse: collapse; font-size: 0.85rem; white-space: nowrap; }
-  table.avg-sum { width: 100%; }
+  /* Fill the card, but stop at 820px so numbers stay near their labels on a wide screen */
+  table.avg-sum { width: 100%; max-width: 820px; }
   table.avg th, table.avg td { padding: 3px 7px; border-bottom: 1px solid var(--line); text-align: right; }
   table.avg thead th { color: var(--muted); font-weight: 600; vertical-align: bottom; white-space: normal; }
   /* First column (row names) stays put while the rest scrolls sideways ("sticky") */
@@ -191,8 +191,10 @@
   table.avg .snow { font-weight: 700; }
   .warn { color: var(--high); font-weight: 600; }
   .zone-part { margin-top: 16px; }
-  /* Webcams: as many 160px-wide pictures per row as fit (3 on a laptop, 2 on a phone) */
-  .cam-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; }
+  /* Webcams: as many pictures per row as fit, each at least 240px wide (5 across on a
+     wide screen). min(240px, 45%) means "240px, or 45% of the row if that's smaller",
+     which keeps 2 per row on a phone. */
+  .cam-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 45%), 1fr)); gap: 10px; }
   .cam { margin: 0; min-width: 0; }
   /* Same shape for every picture; "contain" shows the whole picture with black bars, no cropping */
   .cam img { aspect-ratio: 16 / 9; object-fit: contain; }
