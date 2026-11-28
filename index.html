@@ -945,6 +945,37 @@ async function getForecast(zone) {
 // DRAW ONE ZONE CARD
 // =====================================================================
 
+// One avalanche problem as a row: its standard icon on the left; its name,
+// likelihood, size and where on the right. Used by the cards at the top and the
+// Avalanche forecast cards at the bottom. i = its place in the list (0 = first).
+function buildProblemRow(p, i) {
+  const box = el("div", "problem");
+
+  // Left side: the standard problem icon (if we have one)
+  const iconUrl = problemIconUrl(p);
+  if (iconUrl) {
+    const img = el("img", "problem-icon");
+    img.src = iconUrl;
+    img.alt = (p.name || "Avalanche problem") + " icon";  // text for screen readers
+    img.loading = "lazy";                                 // load when scrolled into view
+    img.onerror = () => img.remove();                     // hide it if the image fails
+    box.appendChild(img);
+  }
+
+  // Right side: name, likelihood/size, where
+  const txt = el("div", "problem-text");
+  txt.appendChild(el("div", "problem-name", `${i + 1}. ${p.name || "Unnamed problem"}`));
+  // Size comes as a list like ["1","2"] -> "D1-D2"
+  const size = Array.isArray(p.size) && p.size.length
+    ? "Size D" + p.size.join("-D") : "";
+  const likely = p.likelihood ? "Likelihood: " + p.likelihood : "";
+  txt.appendChild(el("div", "problem-detail", [likely, size].filter(Boolean).join(" · ")));
+  const where = summarizeLocation(p.location);
+  if (where) txt.appendChild(el("div", "problem-detail", where));
+  box.appendChild(txt);
+  return box;
+}
+
 function buildCard(zone, fc) {
   const card = el("article", "card");
 
@@ -992,34 +1023,7 @@ function buildCard(zone, fc) {
   if (problems.length === 0) {
     probSec.appendChild(el("div", "meta", "None listed in this product."));
   } else {
-    problems.forEach((p, i) => {
-      const box = el("div", "problem");
-
-      // Left side: the standard problem icon (if we have one)
-      const iconUrl = problemIconUrl(p);
-      if (iconUrl) {
-        const img = el("img", "problem-icon");
-        img.src = iconUrl;
-        img.alt = (p.name || "Avalanche problem") + " icon";  // text for screen readers
-        img.loading = "lazy";                                 // load when scrolled into view
-        img.onerror = () => img.remove();                     // hide it if the image fails
-        box.appendChild(img);
-      }
-
-      // Right side: name, likelihood/size, where
-      const txt = el("div", "problem-text");
-      txt.appendChild(el("div", "problem-name", `${i + 1}. ${p.name || "Unnamed problem"}`));
-      // Size comes as a list like ["1","2"] -> "D1-D2"
-      const size = Array.isArray(p.size) && p.size.length
-        ? "Size D" + p.size.join("-D") : "";
-      const likely = p.likelihood ? "Likelihood: " + p.likelihood : "";
-      txt.appendChild(el("div", "problem-detail", [likely, size].filter(Boolean).join(" · ")));
-      const where = summarizeLocation(p.location);
-      if (where) txt.appendChild(el("div", "problem-detail", where));
-      box.appendChild(txt);
-
-      probSec.appendChild(box);
-    });
+    problems.forEach((p, i) => probSec.appendChild(buildProblemRow(p, i)));
   }
   card.appendChild(probSec);
 
@@ -1102,7 +1106,11 @@ function buildDiscussionCard(zone, fc) {
     .sort((a, b) => (a.rank || 99) - (b.rank || 99));
   problems.forEach((p, i) => {
     if (!hasText(p.discussion)) return;           // "return" here = skip to the next problem
-    const sec = discussionSection(`Problem ${i + 1}: ${p.name || "Unnamed problem"}`, p.discussion);
+    // Same row as the card at the top (icon, name, likelihood, size, where), then the text
+    const sec = el("div", "section");
+    sec.appendChild(el("p", "label", "Avalanche problem"));
+    sec.appendChild(buildProblemRow(p, i));
+    sec.appendChild(htmlToParagraphs(p.discussion));
     // A photo, if the forecasters attached one. "?." means "only if it exists".
     const photo = p.media?.type === "image" ? (p.media.url?.medium || p.media.url?.large) : null;
     if (typeof photo === "string" && photo.startsWith("https://")) {   // secure addresses only
