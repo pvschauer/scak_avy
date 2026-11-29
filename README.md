@@ -42,21 +42,20 @@ browser each time the page opens:
   their Play loop shows the last 24 hours of those.
 - SNOTEL snow depth, SWE (snow water equivalent) and temperature charts from USDA NRCS (past 7 days, hourly)
 - Avalanche observations: buttons that open CNFAIC's and HPAC's observation pages on the
-  past week. The page also has its own map and per-zone cards with "Read" check boxes,
-  which switch on only if the GitHub job below is allowed to copy observations.
+  past week. (avalanche.org's observations API only serves the centers' own websites, so
+  the page can't show them itself. An earlier version with its own map and per-zone cards
+  was removed on Nov 29, 2026; it's in the history at commit afc105f.)
 
 ## The free GitHub job
 
-Some sources don't let other web pages read their data from a browser: avalanche.org's
-observations, CNFAIC's Peak 3 station, and Alyeska's station pages. A program on a server
+Some sources don't let other web pages read their data from a browser: CNFAIC's Peak 3
+station and Alyeska's station pages, and the full avalanche forecasts are too many to
+download on every visit. A program on a server
 can read them, so a free GitHub Actions job
 ([.github/workflows/observations.yml](.github/workflows/observations.yml)) runs every
 30 minutes, runs the scripts in [scripts/](scripts/), and saves what they read in
 [data/](data/):
 
-- `data/observations.json`: the last 7 days of observations for the dashboard's zones.
-  **Off for now:** avalanche.org's observations API refuses requests that don't come from
-  the avalanche centers' own websites, so the page links to the centers' observation pages instead.
 - `data/history.json`: this season's and last season's avalanche forecasts for the four zones
   (date, danger by elevation, problems, link), from avalanche.org's public API
   ([scripts/fetch-history.mjs](scripts/fetch-history.mjs)). The first run downloaded every
@@ -75,10 +74,10 @@ Apart from the webcam pictures, the job only commits when something changed, as
 "github-actions[bot]", straight to `main`.
 Run `git pull` before you edit, so your copy has its latest files.
 
-- Run it now: Actions tab > "Copy observations and station data" > Run workflow
+- Run it now: Actions tab > "Copy station data, forecast history and webcam pictures" > Run workflow
 - Stop it: Actions tab > that workflow > "..." > Disable workflow
 - GitHub can turn off scheduled jobs on a repository with no activity for 60 days. If the
-  observations stop updating, check the Actions tab and turn it back on.
+  station readings stop updating, check the Actions tab and turn it back on.
 
 Below the avalanche cards, each card folds up to its title: tap the title to open or fold
 it. At first only the mountain weather summary is open; after that, each browser remembers
