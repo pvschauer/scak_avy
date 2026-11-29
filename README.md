@@ -11,8 +11,12 @@ browser each time the page opens:
 - Avalanche danger, problems and bottom line from the
   [Chugach Avalanche Center (CNFAIC)](https://www.cnfaic.org) and the
   [Hatcher Pass Avalanche Center (HPAC)](https://hpavalanche.org), through the avalanche.org public API.
-  At the bottom of the page, one card per zone has the rest of each forecast: the forecasters'
-  discussion of each avalanche problem (with any photo), their general discussion, and weather.
+  Each card shows when the forecast was issued and when it expires at the top, in red once
+  it has expired. At the bottom of the page, the "Avalanche forecast" cards have the rest of
+  each forecast: danger by elevation as a picture (band names typed into `ZONES`), and for each
+  avalanche problem an aspect/elevation rose, likelihood and size scales drawn from the
+  forecast's numbers, the forecasters' discussion (with any photo), their general discussion,
+  and weather.
 - Avalanche history (bottom of the page, modeled on
   [CNFAIC's archive page](https://www.cnfaic.org/forecast/turnagain/archives/)): every day of this
   season or last season, one column per zone, with a danger triangle (top = upper elevations) and

@@ -180,6 +180,27 @@
   .disc-photo { margin: 8px 0 0; }
   .disc-photo img { width: 100%; height: auto; display: block; border-radius: 6px; }
   .disc-photo figcaption { margin-top: 4px; }
+  /* Forecast pictures in those cards: danger by elevation, then each problem's
+     aspect/elevation rose, likelihood and size. Dark = where/how much; grey = not. */
+  .danger-graphic { display: flex; gap: 12px; align-items: center; }
+  .pyr-big .pyr { width: 100px; height: 88px; }
+  .danger-rows { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .danger-row { display: flex; gap: 8px; align-items: center; }
+  .danger-icon { width: 28px; height: auto; flex: none; }
+  .band-name { color: var(--muted); font-size: 0.75rem; }
+  .prob-graphics { display: flex; flex-wrap: wrap; gap: 8px 10px; align-items: flex-start; margin: 8px 0 10px; }
+  .prob-graphics figure { margin: 0; }
+  .prob-graphics figcaption { font-size: 0.7rem; color: var(--muted); margin-bottom: 3px; font-weight: 600; white-space: nowrap; }
+  .prob-graphics svg { display: block; }
+  .graphic-note { color: var(--muted); font-size: 0.66rem; text-align: center; }
+  .aspect-rose path { stroke: var(--card); stroke-width: 1; }
+  .aspect-rose path.on { fill: var(--text); }
+  .aspect-rose path.off { fill: var(--line); }
+  .aspect-rose text { font-size: 10px; fill: var(--muted); font-weight: 600; }
+  .scale .track { stroke: var(--line); stroke-width: 8; stroke-linecap: round; }
+  .scale .bar { fill: var(--text); }
+  .scale text { font-size: 10px; fill: var(--muted); }
+  .scale text.on { fill: var(--text); font-weight: 700; }
 
   /* Avalanche history: one scrolling list of days per zone */
   .hist-list { max-height: 70vh; overflow-y: auto; }   /* a long season scrolls inside the card */
@@ -598,11 +619,16 @@
 //   https://api.avalanche.org/v2/public/products/map-layer/CNFAIC
 //   https://api.avalanche.org/v2/public/products/map-layer/HPAC
 // "const" means this value never changes while the program runs.
+// bands = the names of the three elevation bands (upper, middle, lower), as each
+//   center's own forecast page shows them (checked Nov 29, 2026). The API doesn't
+//   send them, so they're typed in here. Used in the "Avalanche forecast" cards.
+const CNFAIC_BANDS = ["Alpine, above 2,500'", "Treeline, 1,000'-2,500'", "Below treeline, below 1,000'"];
 const ZONES = [
-  { label: "Hatcher Pass",                     center: "HPAC",   zoneId: 2152 },
-  { label: "Front Range (Chugach State Park)", center: "CNFAIC", zoneId: 2818 },
-  { label: "Turnagain Pass & Girdwood",        center: "CNFAIC", zoneId: 2815 },
-  { label: "Summit Lake",                      center: "CNFAIC", zoneId: 2816 },
+  { label: "Hatcher Pass",                     center: "HPAC",   zoneId: 2152,
+    bands: ["Above 3,500'", "2,500'-3,500'", "Below 2,500'"] },
+  { label: "Front Range (Chugach State Park)", center: "CNFAIC", zoneId: 2818, bands: CNFAIC_BANDS },
+  { label: "Turnagain Pass & Girdwood",        center: "CNFAIC", zoneId: 2815, bands: CNFAIC_BANDS },
+  { label: "Summit Lake",                      center: "CNFAIC", zoneId: 2816, bands: CNFAIC_BANDS },
 ];
 
 // WEATHER ZONES: the panels in the "Zone weather" section. Same areas as the
@@ -1002,15 +1028,15 @@ function buildCard(zone, fc) {
   head.appendChild(el("div", "center", fc.avalanche_center?.name || zone.center));
   card.appendChild(head);
 
+  // --- Issued / expires (at the top, so an old forecast stands out right away) ---
+  card.appendChild(buildIssuedSection(fc));
+
   // --- Today's danger by elevation ---
   // fc.danger is a list like [{valid_day:"current", upper:2, middle:1, lower:1}, {valid_day:"tomorrow",...}]
   // .find() picks the first item whose valid_day is "current".
   const today = (fc.danger || []).find(d => d.valid_day === "current");
   const levels = today ? [today.upper, today.middle, today.lower].map(cleanLevel) : [0, 0, 0];
   const overall = Math.max(...levels);           // highest band = headline rating
-
-  // Is the product past its expiry time? (Date.now() is the current time.)
-  const expired = fc.expires_time && new Date(fc.expires_time).getTime() < Date.now();
 
   const ratingText = overall
     ? `${overall} - ${DANGER_NAMES[overall]}`
@@ -1050,22 +1076,36 @@ function buildCard(zone, fc) {
   blSec.appendChild(htmlToParagraphs(fc.bottom_line));
   card.appendChild(blSec);
 
-  // --- Issued / expires / author / link ---
+  // --- Link to the full forecast ---
+  const link = buildForecastLink(fc);
+  if (link) card.appendChild(link);
+
+  return card;
+}
+
+// "Issued: ... by ..." and "Expires: ..." for the top of a forecast card. An expired
+// forecast says "EXPIRED" in red (the .expired style), on both kinds of card.
+function buildIssuedSection(fc) {
   const meta = el("div", "section meta");
   meta.appendChild(el("div", null, "Issued: " + fmtTime(fc.published_time) +
                                    (fc.author ? " by " + fc.author : "")));
-  const exp = el("div", expired ? "expired" : null,
-                 (expired ? "EXPIRED: " : "Expires: ") + fmtTime(fc.expires_time));
-  meta.appendChild(exp);
-  const zoneUrl = fc.forecast_zone?.[0]?.url;
-  if (zoneUrl && zoneUrl.startsWith("https://")) {      // only link to secure web addresses
-    const a = el("a", null, "Read the full forecast →");
-    a.href = zoneUrl; a.target = "_blank"; a.rel = "noopener";
-    meta.appendChild(a);
-  }
-  card.appendChild(meta);
+  // Is the product past its expiry time? (Date.now() is the current time.)
+  const expired = fc.expires_time && new Date(fc.expires_time).getTime() < Date.now();
+  meta.appendChild(el("div", expired ? "expired" : null,
+                      (expired ? "EXPIRED: " : "Expires: ") + fmtTime(fc.expires_time)));
+  return meta;
+}
 
-  return card;
+// "Read the full forecast →", a link to the zone's page on the center's website.
+// Returns null (nothing) if the forecast has no secure web address.
+function buildForecastLink(fc) {
+  const zoneUrl = fc.forecast_zone?.[0]?.url;
+  if (!zoneUrl || !zoneUrl.startsWith("https://")) return null;   // only secure addresses
+  const meta = el("div", "section meta");
+  const a = el("a", null, "Read the full forecast →");
+  a.href = zoneUrl; a.target = "_blank"; a.rel = "noopener";
+  meta.appendChild(a);
+  return meta;
 }
 
 // A card to show when a zone fails to load (no internet, API down, etc.)
@@ -1115,9 +1155,18 @@ function buildDiscussionCard(zone, fc) {
   head.appendChild(el("div", "center", fc.avalanche_center?.name || zone.center));
   card.appendChild(head);
 
-  // --- When it was issued (Alaska time; fmtTime above does the conversion) ---
-  card.appendChild(el("div", "section meta", "Issued: " + fmtTime(fc.published_time) +
-                                             (fc.author ? " by " + fc.author : "")));
+  // --- Issued / expires (Alaska time), same as the card at the top ---
+  card.appendChild(buildIssuedSection(fc));
+
+  // --- Today's danger by elevation, as a picture ---
+  const today = (fc.danger || []).find(d => d.valid_day === "current");
+  if (today) {
+    const levels = [today.upper, today.middle, today.lower].map(cleanLevel);
+    const sec = el("div", "section");
+    sec.appendChild(el("p", "label", "Avalanche danger today"));
+    sec.appendChild(buildDangerGraphic(levels, zone.bands || ["Upper", "Middle", "Lower"]));
+    card.appendChild(sec);
+  }
 
   let added = 0;                                  // how many sections had text
 
@@ -1126,12 +1175,13 @@ function buildDiscussionCard(zone, fc) {
     .slice()
     .sort((a, b) => (a.rank || 99) - (b.rank || 99));
   problems.forEach((p, i) => {
-    if (!hasText(p.discussion)) return;           // "return" here = skip to the next problem
-    // Same row as the card at the top (icon, name, likelihood, size, where), then the text
+    // Same row as the card at the top (icon, name, likelihood, size, where), then the
+    // aspect/elevation, likelihood and size pictures, then what the forecasters wrote
     const sec = el("div", "section");
     sec.appendChild(el("p", "label", "Avalanche problem"));
     sec.appendChild(buildProblemRow(p, i));
-    sec.appendChild(htmlToParagraphs(p.discussion));
+    sec.appendChild(buildProblemGraphics(p));
+    if (hasText(p.discussion)) { sec.appendChild(htmlToParagraphs(p.discussion)); added++; }
     // A photo, if the forecasters attached one. "?." means "only if it exists".
     const photo = p.media?.type === "image" ? (p.media.url?.medium || p.media.url?.large) : null;
     if (typeof photo === "string" && photo.startsWith("https://")) {   // secure addresses only
@@ -1155,7 +1205,6 @@ function buildDiscussionCard(zone, fc) {
       sec.appendChild(fig);
     }
     card.appendChild(sec);
-    added++;
   });
 
   // --- General discussion and weather ---
@@ -1167,16 +1216,123 @@ function buildDiscussionCard(zone, fc) {
   }
 
   // --- Link to the full forecast on the center's website ---
-  const zoneUrl = fc.forecast_zone?.[0]?.url;
-  if (zoneUrl && zoneUrl.startsWith("https://")) {
-    const meta = el("div", "section meta");
-    const a = el("a", null, "Read the full forecast →");
-    a.href = zoneUrl; a.target = "_blank"; a.rel = "noopener";
-    meta.appendChild(a);
-    card.appendChild(meta);
-  }
+  const link = buildForecastLink(fc);
+  if (link) card.appendChild(link);
 
   return card;
+}
+
+// ---------- Forecast pictures (in the "Avalanche forecast" cards) ----------
+// Drawn here from the forecast's own numbers, laid out like the avalanche centers'
+// forecast pages. They're SVG: shapes written as text, which the browser draws.
+// The labels match the centers' pages (checked on CNFAIC's page, Nov 29, 2026).
+const LIKELIHOODS = ["Unlikely", "Possible", "Likely", "Very Likely", "Certain"];
+const SIZES = ["Small (D1)", "Large (D2)", "Very Large (D3)", "Historic (D4-5)"];
+
+// Danger by elevation: the colored mountain (same as the history's, drawn bigger),
+// and for each band its name, the standard danger icon, and the rating.
+// levels = [upper, middle, lower], e.g. [3, 2, 0]; bands = the 3 band names.
+function buildDangerGraphic(levels, bands) {
+  const box = el("div", "danger-graphic");
+  const pyr = el("div", "pyr-big");
+  pyr.innerHTML = dangerTriangle(levels);        // see the Avalanche history section
+  box.appendChild(pyr);
+  const rows = el("div", "danger-rows");
+  levels.forEach((lv, i) => {                    // i = 0 upper, 1 middle, 2 lower
+    const row = el("div", "danger-row");
+    if (lv) {
+      // The standard danger icon from avalanche.org (the same site the forecasts come from)
+      const icon = el("img", "danger-icon");
+      icon.src = `https://avalanche.org/assets/danger-icons/${lv}.png`;
+      icon.alt = "";                             // the text next to it says the same
+      icon.onerror = () => icon.remove();
+      row.appendChild(icon);
+    } else {
+      row.appendChild(el("span", "danger-icon"));   // an empty space the icon's size, so rows line up
+    }
+    const txt = el("div");
+    txt.appendChild(el("div", "band-name", bands[i]));
+    txt.appendChild(el("span", "chip lvl-" + lv, lv ? `${lv} - ${DANGER_NAMES[lv]}` : "No rating"));
+    row.appendChild(txt);
+    rows.appendChild(row);
+  });
+  box.appendChild(rows);
+  return box;
+}
+
+// The three pictures for one problem, side by side (they wrap on a narrow screen).
+function buildProblemGraphics(p) {
+  const box = el("div", "prob-graphics");
+  const add = (title, svg, note) => {
+    const fig = el("figure");
+    fig.appendChild(el("figcaption", null, title));
+    const pic = el("div");
+    pic.innerHTML = svg;
+    fig.appendChild(pic);
+    if (note) fig.appendChild(el("div", "graphic-note", note));
+    box.appendChild(fig);
+  };
+  add("Aspect/elevation", aspectRose(p.location), "Center = upper");
+
+  // Likelihood comes as text, e.g. "very likely". Find its place on the scale (0 to 4).
+  const lk = String(p.likelihood || "").toLowerCase();
+  const li = lk.includes("certain") ? 4 : LIKELIHOODS.findIndex(x => x.toLowerCase() === lk);
+  if (li >= 0) add("Likelihood", scaleGraphic(LIKELIHOODS, li, li, 70));
+
+  // Size comes as a list like ["1", "2"] or ["1", "1.5"]. Its place on the scale:
+  // D1 -> 0 (Small), D2 -> 1, D3 -> 2, D4 or D5 -> 3 (Historic); halves fall in between.
+  const sizes = (Array.isArray(p.size) ? p.size : []).map(Number).filter(n => n >= 1 && n <= 5);
+  const pos = d => (d <= 3 ? d - 1 : Math.min(3, d - 1));
+  if (sizes.length) add("Size", scaleGraphic(SIZES, pos(Math.min(...sizes)), pos(Math.max(...sizes)), 92));
+  return box;
+}
+
+// The aspect/elevation rose: 8 slices (N, NE, E, ... NW) and 3 rings (center =
+// upper elevations, middle ring = middle, outer ring = lower). A slice is dark where
+// the problem is found. locs = the forecast's list, e.g. ["north upper", "east middle"].
+function aspectRose(locs) {
+  const on = new Set((Array.isArray(locs) ? locs : []).map(x => String(x).toLowerCase()));
+  const aspects = ["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"];
+  const rings = [["upper", 0, 14], ["middle", 14, 28], ["lower", 28, 41]];   // [band, inner, outer radius]
+  const c = 50;                                    // the center of a 100 x 100 drawing
+  // The point at distance r from the center, "deg" degrees clockwise from north.
+  // (Like a compass bearing: sin gives the east-west part, cos the north-south part.)
+  const pt = (r, deg) => {
+    const a = deg * Math.PI / 180;
+    return `${(c + r * Math.sin(a)).toFixed(2)},${(c - r * Math.cos(a)).toFixed(2)}`;
+  };
+  let shapes = "";
+  aspects.forEach((asp, i) => {
+    const a0 = i * 45 - 22.5, a1 = i * 45 + 22.5;  // each slice is 45 degrees wide
+    rings.forEach(([band, r0, r1]) => {
+      // "M" = move to, "L" = line to, "A" = arc (curve along the circle), "Z" = close
+      const d = r0 === 0
+        ? `M${c},${c} L${pt(r1, a0)} A${r1},${r1} 0 0 1 ${pt(r1, a1)} Z`
+        : `M${pt(r1, a0)} A${r1},${r1} 0 0 1 ${pt(r1, a1)} L${pt(r0, a1)} A${r0},${r0} 0 0 0 ${pt(r0, a0)} Z`;
+      shapes += `<path class="${on.has(asp + " " + band) ? "on" : "off"}" d="${d}"/>`;
+    });
+  });
+  const label = (t, x, y) => `<text x="${x}" y="${y}" text-anchor="middle" dominant-baseline="central">${t}</text>`;
+  return `<svg class="aspect-rose" width="80" height="80" viewBox="0 0 100 100" role="img"` +
+    ` aria-label="Aspects and elevations where this problem is found">` +
+    shapes + label("N", 50, 4) + label("E", 96, 50) + label("S", 50, 96) + label("W", 4, 50) + `</svg>`;
+}
+
+// A vertical scale (bottom label = labels[0]) with a dark bar from position lo to hi.
+// lo and hi can fall between labels (e.g. 0.5 for size D1.5). width = drawing width in pixels.
+function scaleGraphic(labels, lo, hi, width) {
+  const n = labels.length, rowH = 15, top = 7;
+  const H = top * 2 + (n - 1) * rowH;
+  const y = k => top + (n - 1 - k) * rowH;         // position k -> height on the drawing
+  let svg = `<svg class="scale" width="${width}" height="${H}" viewBox="0 0 ${width} ${H}" aria-hidden="true">`;
+  svg += `<line class="track" x1="5" y1="${y(0)}" x2="5" y2="${y(n - 1)}"/>`;
+  // The bar: from hi (top) to lo (bottom), padded a little so a single level shows as a block
+  svg += `<rect class="bar" x="1" y="${(y(hi) - 6).toFixed(1)}" width="8" height="${(y(lo) - y(hi) + 12).toFixed(1)}" rx="4"/>`;
+  labels.forEach((t, k) => {
+    const inRange = k >= lo - 0.25 && k <= hi + 0.25;
+    svg += `<text class="${inRange ? "on" : ""}" x="15" y="${y(k)}" dominant-baseline="central">${t}</text>`;
+  });
+  return svg + `</svg>`;
 }
 
 
