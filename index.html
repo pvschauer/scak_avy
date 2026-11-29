@@ -1115,6 +1115,10 @@ function buildDiscussionCard(zone, fc) {
   head.appendChild(el("div", "center", fc.avalanche_center?.name || zone.center));
   card.appendChild(head);
 
+  // --- When it was issued (Alaska time; fmtTime above does the conversion) ---
+  card.appendChild(el("div", "section meta", "Issued: " + fmtTime(fc.published_time) +
+                                             (fc.author ? " by " + fc.author : "")));
+
   let added = 0;                                  // how many sections had text
 
   // --- Each avalanche problem, primary problem first ---
@@ -1162,17 +1166,15 @@ function buildDiscussionCard(zone, fc) {
     card.appendChild(el("div", "section meta", "No discussion in today's forecast. The bottom line is in the card at the top."));
   }
 
-  // --- Issued / link, like the card at the top ---
-  const meta = el("div", "section meta");
-  meta.appendChild(el("div", null, "Issued: " + fmtTime(fc.published_time) +
-                                   (fc.author ? " by " + fc.author : "")));
+  // --- Link to the full forecast on the center's website ---
   const zoneUrl = fc.forecast_zone?.[0]?.url;
   if (zoneUrl && zoneUrl.startsWith("https://")) {
+    const meta = el("div", "section meta");
     const a = el("a", null, "Read the full forecast →");
     a.href = zoneUrl; a.target = "_blank"; a.rel = "noopener";
     meta.appendChild(a);
+    card.appendChild(meta);
   }
-  card.appendChild(meta);
 
   return card;
 }
