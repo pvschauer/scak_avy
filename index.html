@@ -272,6 +272,18 @@
   .block-chart .on { fill: var(--series-2); }
   .block-chart .off { fill: var(--line); }
   .block-chart .edge { stroke: var(--muted); stroke-width: 0.6; stroke-dasharray: 2 2; }
+  /* Picture guide to blocking patterns: a small drawing of the 500 mb lines next to each name */
+  .block-types { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 12px; }
+  .block-types li { display: grid; grid-template-columns: 130px 1fr; gap: 12px; align-items: center; font-size: 0.85rem; color: var(--muted); }
+  .block-types b { color: var(--text); }
+  @media (max-width: 500px) {                      /* phone: smaller drawings, lined up with the name */
+    .block-types li { grid-template-columns: 90px 1fr; align-items: start; }
+    .block-types svg { width: 90px; }
+  }
+  .block-types svg { width: 130px; height: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
+  .block-types path, .block-types ellipse { fill: none; stroke: var(--text); stroke-width: 2; }
+  .block-types .hi { fill: var(--series-1); font: 700 15px sans-serif; text-anchor: middle; }
+  .block-types .lo { fill: var(--high); font: 700 15px sans-serif; text-anchor: middle; }
   .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; font-size: 0.85rem; }
   /* Surface maps: the two maps one under the other, like the satellite loops */
   .sfc-stack { display: grid; gap: 22px; }
@@ -474,6 +486,25 @@
     <div class="panel" data-fold="upper-air">
       <h3>Upper-air maps (satellite + observations + GFS analysis)</h3>
       <div class="block-box" id="blocking"><div class="meta">Checking the GFS for blocking patterns…</div></div>
+      <details class="meta block-guide">
+        <summary>Blocking patterns to look for on the 500 mb map</summary>
+        <p>Blocking is a large-scale pattern that stops the normal west-to-east movement of storms and highs. It often lasts a week or more
+          (<a href="https://glossary.ametsoc.org/wiki/Blocking" target="_blank" rel="noopener">AMS glossary</a>).
+          The drawings below are simplified, with north at the top and the wind blowing left to right (west to east). <span style="color:var(--series-1);font-weight:700">H</span> = high, <span style="color:var(--high);font-weight:700">L</span> = low.
+          Use them to check the automatic check above by eye, because it can miss blocks at Alaska's latitude.</p>
+        <ul class="block-types">
+          <li><svg viewBox="0 0 120 70" aria-hidden="true"><path d="M2,30 Q18,30 22,48 Q28,66 38,46 Q44,8 60,8 Q76,8 82,46 Q92,66 98,48 Q102,30 118,30"/><text class="lo" x="30" y="50">L</text><text class="hi" x="60" y="36">H</text><text class="lo" x="90" y="50">L</text></svg>
+            <span><b>Omega block:</b> The 500 mb lines bend into the shape of the Greek letter Ω: a big high in the middle with a low on each side (low, high, low from west to east). The jet goes up and over the high, so the whole pattern sits still for days. On the map, look for the lines dipping, then making a tall loop north, then dipping again. <a href="https://en.wikipedia.org/wiki/Block_(meteorology)" target="_blank" rel="noopener">(source)</a></span></li>
+          <li><svg viewBox="0 0 120 70" aria-hidden="true"><path d="M2,26 Q60,-14 118,26"/><path d="M2,46 Q60,86 118,46"/><ellipse cx="60" cy="18" rx="16" ry="8"/><ellipse cx="60" cy="52" rx="16" ry="8"/><text class="hi" x="60" y="23">H</text><text class="lo" x="60" y="57">L</text></svg>
+            <span><b>Rex block:</b> A high sitting directly north of a closed low, stacked one over the other. The westerly winds split around the pair, so storms are steered around it instead of through it. On the map, look for closed circles: an H with an L right below it. <a href="https://forecast.weather.gov/glossary.php?word=REX" target="_blank" rel="noopener">(NWS glossary)</a></span></li>
+          <li><svg viewBox="0 0 120 70" aria-hidden="true"><path d="M2,18 Q30,6 60,18 Q90,30 118,18"/><ellipse cx="60" cy="50" rx="20" ry="11"/><text class="lo" x="60" y="55">L</text></svg>
+            <span><b>Cut-off low:</b> A cold low that has grown out of a trough and been left behind, south of the main west-to-east jet. With no jet to steer it, it can drift slowly or sit in one place for days, and it is hard for the models to time. On the map, look for a closed circle south of the main band of lines. <a href="https://glossary.ametsoc.org/wiki/cutoff-low/" target="_blank" rel="noopener">(AMS glossary)</a></span></li>
+          <li><svg viewBox="0 0 120 70" aria-hidden="true"><path d="M2,62 Q34,62 46,34 Q60,0 74,34 Q86,62 118,62"/><text class="hi" x="60" y="44">H</text></svg>
+            <span><b>Blocking ridge (blocking high):</b> A high-pressure ridge that reaches far north and stays nearly still, while the normal west-to-east weather systems are forced around it. If it closes off into its own circle, it is called a cut-off high. On the map, look for lines bulging far north into a tall, narrow hump. <a href="https://glossary.ametsoc.org/wiki/Blocking_high" target="_blank" rel="noopener">(AMS glossary)</a></span></li>
+          <li><svg viewBox="0 0 120 70" aria-hidden="true"><path d="M2,35 Q30,35 46,35 C66,35 76,8 118,8"/><path d="M46,35 C66,35 76,62 118,62"/><text class="hi" x="100" y="40">H</text></svg>
+            <span><b>Split flow:</b> The jet stream splits into a northern branch and a southern branch, often around a block. Storms that run into the split usually weaken. On the map, look for one band of lines that fans out into two. <a href="https://forecast.weather.gov/glossary.php?word=FLOW" target="_blank" rel="noopener">(NWS glossary)</a></span></li>
+        </ul>
+      </details>
       <div class="ua-grid" id="ua-grid"></div>
       <div class="meta">Source: <a href="https://a.atmos.washington.edu/~ovens/loops/" target="_blank" rel="noopener">University of Washington Atmospheric Sciences</a>. Updated every 3 hours. Play loop shows the last 24 hours.</div>
     </div>
