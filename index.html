@@ -1772,7 +1772,10 @@ async function loadSurfaceMaps() {
 //   1. a sentence: which regions are blocked right now, and since when,
 //      e.g. "Blocked now: Bering Sea (first seen Sat, Nov 26, 3:00 PM; 3 days, persistent)"
 //   2. a one-row strip from 150E (Kamchatka) to 120W (western Canada), orange = blocked
-const BLOCKING_URL = "https://raw.githubusercontent.com/pvschauer/scak_avy/main/data/blocking.json";
+// On a preview link (raw.githack.com, which shows a branch's page before it's merged),
+// read the file from that same branch; everywhere else, from main.
+const BLOCKING_URL = location.hostname.endsWith("githack.com") ? "data/blocking.json"
+  : "https://raw.githubusercontent.com/pvschauer/scak_avy/main/data/blocking.json";
 const BLOCK_W = 150, BLOCK_E = 240;               // strip edges, degrees east (240 = 120W)
 async function loadBlocking() {
   const box = document.getElementById("blocking");
