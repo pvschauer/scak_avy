@@ -278,7 +278,7 @@
   .block-types b { color: var(--text); }
   @media (max-width: 500px) {                      /* phone: smaller drawings, lined up with the name */
     .block-types li { grid-template-columns: 90px 1fr; align-items: start; }
-    .block-types svg { width: 90px; }
+    .block-types li svg { width: 90px; }   /* "li svg" so it wins over the 130px rule below */
   }
   .block-types svg { width: 130px; height: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; }
   .block-types path, .block-types ellipse { fill: none; stroke: var(--text); stroke-width: 2; }
