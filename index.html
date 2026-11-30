@@ -3505,11 +3505,12 @@ function loadObservations() {
 
   meta.replaceChildren(el("div", null, "Read them on the avalanche centers' own websites. Each button opens a new tab, on the past week."));
 
-  // One card with a big button per center (Paul, Nov 28, 2026)
+  // One card with a big button per center (Paul, Nov 28, 2026): Hatcher Pass on the
+  // left and Chugach on the right (Paul, Nov 29); on a phone, Hatcher Pass on top.
   const card = el("div", "panel obs-links");
   for (const [text, zones, href] of [
-    ["CNFAIC observations, past week ↗", "Front Range, Turnagain and Girdwood, Summit", cnfaicObs],
     ["HPAC observations, past week ↗", "Hatcher Pass", hpacObs],
+    ["CNFAIC observations, past week ↗", "Front Range, Turnagain and Girdwood, Summit", cnfaicObs],
   ]) {
     const item = el("div");
     const btn = extLink(text, href);
