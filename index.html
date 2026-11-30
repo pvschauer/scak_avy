@@ -1780,7 +1780,9 @@ async function loadBlocking() {
     const r = await fetch(`${BLOCKING_URL}?t=${Date.now()}`);   // "?t=" = ask for a fresh copy
     if (!r.ok) throw new Error(r.status === 404 ? "no copy yet" : "GitHub answered " + r.status);
     const data = await r.json();
-    box.replaceChildren(el("div", "sat-title", "Blocking near Alaska right now"));
+    box.replaceChildren(el("div", "sat-title", "Blocking near Alaska right now (in testing)"));
+    // Still in testing (Paul, Nov 29, 2026), so the wording says "possible", not "there is a block"
+    box.appendChild(el("div", "meta", "This automatic check is in testing (beta). Treat it as a heads-up and confirm on the 500 mb map below."));
 
     // 1. The sentence. "since" = the first analysis this block showed up in.
     const lines = [];
@@ -1792,15 +1794,15 @@ async function loadBlocking() {
     }
     const p = el("div");
     if (lines.length) {
-      p.appendChild(el("b", null, "Blocked now:"));
+      p.appendChild(el("b", null, "Blocking pattern possible:"));
       const ul = el("ul");                          // one line per blocked region
       lines.forEach(t => ul.appendChild(el("li", null, t)));
       p.appendChild(ul);
     } else {
-      p.textContent = "No block near Alaska right now.";
+      p.textContent = "No blocking pattern detected near Alaska right now.";
       // If a block ended recently, say when it was last seen (the newest one)
       const ended = data.regions.filter(x => x.last_seen).sort((a, b) => Date.parse(b.last_seen) - Date.parse(a.last_seen))[0];
-      if (ended) p.append(` Last block: ${ended.name}, last seen ${fmtTime(ended.last_seen)}.`);
+      if (ended) p.append(` Last possible block: ${ended.name}, last seen ${fmtTime(ended.last_seen)}.`);
     }
     box.appendChild(p);
 
@@ -1815,7 +1817,7 @@ async function loadBlocking() {
     const cellW = 4, rowH = 16, left = 8, top = 26;       // sizes in drawing units
     const width = left + (BLOCK_E - BLOCK_W) * cellW + 16, height = top + rowH + 14;
     const svg = svgEl("svg", { viewBox: `0 0 ${width} ${height}`, class: "block-chart", role: "img",
-      "aria-label": lines.length ? "Blocked now: " + lines.join("; ") : "No block near Alaska right now" });
+      "aria-label": lines.length ? "Blocking pattern possible: " + lines.join("; ") : "No blocking pattern detected near Alaska right now" });
     // Region names across the top, with dashed lines at their edges
     data.regions.forEach((reg, i) => {
       const x0 = left + (reg.west - BLOCK_W) * cellW, x1 = left + (reg.east - BLOCK_W) * cellW;
@@ -1834,7 +1836,7 @@ async function loadBlocking() {
     box.appendChild(svg);
 
     box.appendChild(el("div", "meta",
-      `Orange = blocked at 500 mb in the GFS analysis for ${fmtTime(data.run)} (a new one every 6 hours). ` +
+      `Orange = possibly blocked at 500 mb in the GFS analysis for ${fmtTime(data.run)} (a new one every 6 hours). ` +
       "\"First seen\" = the first analysis with this block since the check started on Nov 29, 2026; one analysis without it ends it. " +
       "Test: Tibaldi-Molteni index (heights rising toward the pole between 40N and 60N), blocked stretch at least 10 degrees wide. " +
       "It only knows longitude, so \"Alaska\" includes the Gulf, and it can miss blocks at Alaska's latitude: " +
