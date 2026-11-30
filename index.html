@@ -1637,17 +1637,15 @@ function akZone(iso) {
     .formatToParts(new Date(iso)).find(p => p.type === "timeZoneName").value;
 }
 
-// The line at the top of the surface maps: the time now in Zulu and in Alaska,
-// and how many hours apart they are right now (9 in AKST, 8 in AKDT).
+// The line at the top of the surface maps (Paul's wording): how to turn a map's
+// Zulu time into Alaska time right now, e.g. "Alaska time (AKST) = Zulu − 9 hours".
+// 9 hours in AKST (winter), 8 in AKDT (summer); the browser picks which.
 function showZuluNow() {
-  const box = document.getElementById("zulu-now");
   const now = new Date();
-  const iso = now.toISOString();
-  // Alaska's clock hour minus the UTC hour, e.g. 19 - 4 = 15 -> 9 hours behind after wrapping around 24
+  // Alaska's clock hour minus the UTC hour, e.g. 4 - 19 = -15 -> 9 after wrapping around 24
   const akHour = Number(new Intl.DateTimeFormat("en-US", { timeZone: "America/Anchorage", hour: "numeric", hourCycle: "h23" }).format(now));
   const diff = ((now.getUTCHours() - akHour) + 24) % 24;
-  const zNow = `${pad(now.getUTCHours())}${pad(now.getUTCMinutes())}Z`;
-  box.textContent = `Now: ${zNow} = ${fmtTime(iso)} ${akZone(iso)}. ${akZone(iso)} is Zulu (UTC) minus ${diff} hours.`;
+  document.getElementById("zulu-now").textContent = `Alaska time (${akZone(now.toISOString())}) = Zulu − ${diff} hours`;
 }
 
 // The time line above a map, e.g. "Analysis: Sun, Nov 29, 3:00 PM AKST (00Z Mon 11/30)" or
@@ -1659,11 +1657,8 @@ function sfcTimeText(m, isForecast) {
   return `${m.lead} h forecast for ${when}${past}`;
 }
 
-let zuluTimer = null;
 async function loadSurfaceMaps() {
   showZuluNow();
-  clearInterval(zuluTimer);                       // keep the "Now" line current, once a minute
-  zuluTimer = setInterval(showZuluNow, 60 * 1000);
   // The job's list of copied maps, or {} if it can't be read
   let copy = {};
   try {
