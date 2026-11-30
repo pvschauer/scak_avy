@@ -238,8 +238,42 @@
   .key-msgs li { margin-bottom: 4px; }
   details { margin-top: 8px; }
   summary { cursor: pointer; font-weight: 600; color: var(--link); }
-  .glossary { font-size: 0.85rem; color: var(--muted); margin: 8px 0 0; padding-left: 18px; }
-  .glossary b { color: var(--text); }
+  /* Weather terms: the two forecast discussions on the left, the terms panel on the right.
+     minmax(0, 1fr) = "take the rest of the width, and shrink if needed". */
+  .disc-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 14px; align-items: start; }
+  .disc-main { display: grid; gap: 14px; min-width: 0; }
+  /* "sticky": the panel stays in view while you scroll down a long discussion,
+     and scrolls on its own if it's taller than the window */
+  .terms-panel { position: sticky; top: 10px; max-height: calc(100vh - 20px); overflow-y: auto; }
+  /* With both discussions folded there's nothing to look up, so the panel hides.
+     ":has()" = "a layout that has no open discussion panel in it". */
+  .disc-layout:not(:has(.disc-main > .panel:not(.folded))) { grid-template-columns: minmax(0, 1fr); }
+  .disc-layout:not(:has(.disc-main > .panel:not(.folded))) .terms-panel { display: none; }
+  /* A term in the discussion text: looks like the text, with a dotted underline */
+  button.term {
+    font: inherit; color: inherit; background: none; border: 0; padding: 0; border-radius: 0;
+    cursor: help; text-decoration: underline dotted var(--muted); text-underline-offset: 3px;
+  }
+  button.term:hover, button.term.active { color: var(--link); text-decoration-color: var(--link); }
+  .term-card { border: 1px solid var(--line); border-left: 4px solid var(--link); border-radius: 8px;
+               padding: 8px 32px 8px 10px; margin: 8px 0 10px; position: relative; background: var(--card); }
+  .term-card p { margin: 4px 0; }
+  .term-card .close { position: absolute; top: 4px; right: 4px; padding: 0 8px; font-size: 1.1rem; line-height: 1.6; }
+  .term-search { width: 100%; box-sizing: border-box; font: inherit; padding: 6px 8px; margin: 4px 0 10px;
+                 border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--text); }
+  .term-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
+  .term-chips button { padding: 2px 8px; font-size: 0.82rem; }
+  .term-result { margin: 0 0 12px; font-size: 0.9rem; }
+  .term-result p { margin: 2px 0; }
+  .term-src { font-size: 0.8rem; }
+  /* Phone or narrow window: the panel goes below the discussions, and a tapped
+     term's meaning pops up at the bottom of the screen instead */
+  @media (max-width: 900px) {
+    .disc-layout { grid-template-columns: minmax(0, 1fr); }
+    .terms-panel { position: static; max-height: none; overflow: visible; }
+    .term-card { position: fixed; left: 8px; right: 8px; bottom: 8px; z-index: 30; margin: 0;
+                 max-height: 45vh; overflow-y: auto; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35); }
+  }
 
   /* Images: fill the panel width but never get bigger than their real size */
   .wx-img { display: block; width: 100%; height: auto; border-radius: 6px; background: #000; }
@@ -432,11 +466,28 @@
   <section class="wx" aria-label="Regional weather">
     <h2 class="wx-title">Regional weather</h2>
 
-    <!-- 1. NWS mountain weather summary (from the Avalanche Weather Guidance product). First, open (Paul, Nov 28, 2026) -->
-    <div class="panel" id="avg-panel" data-fold="avg" data-open><h3>Mountain weather summary</h3><div class="meta">Loading…</div></div>
+    <!-- The two forecast discussions on the left, and the Weather terms panel on the
+         right (below them on a phone). Paul, Nov 30, 2026. -->
+    <div class="disc-layout">
+      <div class="disc-main">
+        <!-- 1. NWS mountain weather summary (from the Avalanche Weather Guidance product). First, open (Paul, Nov 28, 2026) -->
+        <div class="panel" id="avg-panel" data-fold="avg" data-open><h3>Mountain weather summary</h3><div class="meta">Loading…</div></div>
 
-    <!-- 2. NWS Area Forecast Discussion, cleaned up. Folded at first -->
-    <div class="panel" id="afd-panel" data-fold="afd"><h3>NWS Forecast Discussion (Southcentral)</h3><div class="meta">Loading…</div></div>
+        <!-- 2. NWS Area Forecast Discussion, cleaned up. Folded at first -->
+        <div class="panel" id="afd-panel" data-fold="afd"><h3>NWS Forecast Discussion (Southcentral)</h3><div class="meta">Loading…</div></div>
+      </div>
+
+      <!-- Weather terms: tap a dotted-underlined word in the discussions, or search.
+           Filled in by renderTermList() and showTerm(). -->
+      <aside class="panel terms-panel" aria-label="Weather terms">
+        <h3>Weather terms</h3>
+        <div class="meta">Tap a dotted-underlined word in the discussions to see what it means, or search.</div>
+        <div class="term-card" id="term-card" role="status" hidden></div>
+        <input type="search" id="term-search" class="term-search" placeholder="Search, e.g. occluded front"
+               aria-label="Search weather terms" autocomplete="off">
+        <div id="term-results"></div>
+      </aside>
+    </div>
 
     <!-- 3. GOES-West satellite loops: GeoColor, then infrared, one under the other -->
     <div class="panel" data-fold="satellite">
@@ -1433,57 +1484,418 @@ function splitAfd(text) {
   return sections;
 }
 
-// Plain-English definitions for jargon that shows up in these products.
-// Only terms that actually appear in today's text are listed under it.
-// Definitions are written in plain words, based on the NWS glossary:
-// https://forecast.weather.gov/glossary.php
-const GLOSSARY = [
-  ["shortwave",          "A small, fast-moving dip (trough) in the upper-level winds. Often sets off a burst of snow or rain."],
-  ["trough",             "A stretched-out area of lower pressure. Usually brings clouds and precipitation."],
-  ["ridge",              "A stretched-out area of higher pressure. Usually brings drier, calmer weather."],
-  ["aloft",              "Up in the atmosphere, well above the ground."],
-  ["front",              "The boundary between two air masses of different temperature or moisture. Often has a band of precipitation."],
-  ["advect",             "Carried sideways by the wind (for example, warm air or moisture moving in)."],
-  ["isentropic lift",    "Air gently rising as it slides up and over colder, heavier air. Produces widespread steady precipitation."],
-  ["deformation",        "Stretching of the airflow that can focus moisture into a band of precipitation."],
-  ["vertically stacked", "A low whose center lines up from the ground to high aloft. Usually mature and slow-moving."],
-  ["triple point",       "Where a cold, warm and occluded front meet. New lows often form there."],
-  ["cross-barrier",      "Wind blowing across a mountain range: wetter on the upwind side, drier on the downwind side."],
-  ["downslope",          "Wind blowing down a mountainside. It warms and dries the air."],
-  ["atmospheric river",  "A long, narrow plume of very moist air that can bring heavy precipitation."],
-  ["dendritic growth zone", "The layer where it is about 10 to 0 °F (-12 to -18 °C). Snow crystals grow there as fluffy, high-volume dendrites."],
-  ["ascent",             "Rising air. Rising air cools and makes clouds and precipitation."],
-  ["progressive",        "A pattern where weather systems move along quickly instead of stalling."],
-  ["guidance",           "Computer forecast model output."],
-  ["qpf",                "Quantitative Precipitation Forecast: the forecast amount of liquid water (melted snow) in inches."],
-  ["snow level",         "The elevation where rain changes to snow."],
-  ["gale",               "Winds of 39 to 54 mph (34 to 47 knots)."],
-  ["storm force",        "Winds of 55 to 73 mph (48 to 63 knots)."],
-  ["pws",                "Prince William Sound."],
-  ["akpen",              "The Alaska Peninsula."],
-  ["mat-su",             "The Matanuska-Susitna valleys (Palmer, Wasilla, Hatcher Pass area)."],
+// =====================================================================
+// WEATHER TERMS: the panel to the right of the two forecast discussions
+// (Paul, Nov 30, 2026: "I didn't know what an occluded front was so I opened
+// another tab"). Words from this list are dotted-underlined in the discussions;
+// tap one to see what it means. The panel also has a search box.
+//
+// The list was picked from the words the NWS Anchorage forecast discussions and
+// mountain weather summaries actually used Nov 23-30, 2026. The definitions are
+// in plain words, written for this page. Each one links to the glossary entry it
+// is based on (all links checked Nov 30, 2026):
+//   nws: "word"  -> NWS glossary, https://forecast.weather.gov/glossary.php?word=word
+//   ams: "slug"  -> American Meteorological Society Glossary of Meteorology,
+//                   https://glossary.ametsoc.org/wiki/slug/
+//   web: "url"   -> another website
+//   src: null    -> no glossary entry (place names, newer models, and so on)
+// Other fields:
+//   t     = the term's name
+//   also  = other ways it's written, also underlined (an "s", "es", "ed" or "ing"
+//           ending is allowed on any of them)
+//   cs    = true for abbreviations: must match upper/lower case exactly, so
+//           "NAM" is underlined but "nam" inside other text never is
+//   d     = the definition
+// =====================================================================
+const TERMS = [
+  // ----- Highs, lows and fronts -----
+  { t: "front", also: ["frontal"], nws: "front",
+    d: "The boundary between two air masses with different temperature or moisture. A front usually has a band of clouds and precipitation along it, and the wind shifts as it passes." },
+  { t: "cold front", nws: "cold front",
+    d: "The leading edge of colder air pushing in. It often brings a short burst of heavier precipitation and gusty wind, then falling temperatures and snow levels behind it." },
+  { t: "warm front", nws: "warm front",
+    d: "The leading edge of warmer air moving in, sliding up over the colder air ahead of it. It often brings a long stretch of steady precipitation, then rising temperatures and snow levels." },
+  { t: "occluded front", also: ["occluded", "occlusion"], nws: "occluded front",
+    d: "Forms when a low's cold front catches up to its warm front and lifts the warm air off the ground. It means the low is mature, usually at or past its strongest. It still brings clouds and precipitation. On surface maps it's a purple line with triangles and half-circles." },
+  { t: "stationary front", nws: "stationary front",
+    d: "A front that is barely moving. It can keep precipitation over the same area for a long time." },
+  { t: "triple point", ams: "triple-point",
+    d: "Where a low's cold, warm and occluded fronts meet. New lows often form there." },
+  { t: "arctic front", also: ["arctic air"], ams: "arctic-air",
+    d: "Arctic air is very cold, dry air from the far north. The arctic front is the leading edge of it." },
+  { t: "warm sector", ams: "warm-sector",
+    d: "The area of warmer air between a low's warm front and its cold front." },
+  { t: "surface low", also: ["low center", "low pressure", "parent low"], nws: "low pressure",
+    d: "A storm center: an area of low air pressure at the ground. Wind blows counterclockwise around it, and it brings clouds, precipitation and wind. The \"parent low\" is the main, older low that a front, trough or newer low belongs to." },
+  { t: "secondary low", also: ["secondary wave", "frontal wave"], ams: "secondary-cyclone",
+    d: "A new, smaller low that forms along a front or near the main low, often at the triple point. It can bring a second round of precipitation and wind." },
+  { t: "upper-level low", also: ["upper low", "closed low"], nws: "closed low",
+    d: "A low in the upper-level winds, often drawn as a closed circle on a 500 mb map. It can bring clouds and showers for days and is often slow and hard to time." },
+  { t: "cut-off low", also: ["cutoff low"], nws: "cutoff low",
+    d: "An upper-level low that has been cut off from the main west-to-east jet stream. With nothing steering it, it can sit still or wander for days. See the blocking guide under the 500 mb map." },
+  { t: "high pressure", also: ["surface high"], nws: "anticyclone",
+    d: "An area of higher air pressure. Air sinks under it, so it usually brings clearer, drier, calmer weather, and cold valley inversions in winter." },
+  { t: "cyclone", also: ["cyclonic"], nws: "cyclone",
+    d: "Another word for a low-pressure system. \"Cyclonic\" means turning the way a low does (counterclockwise in the Northern Hemisphere)." },
+  { t: "anticyclone", also: ["anticyclonic"], nws: "anticyclone",
+    d: "Another word for a high-pressure system. Wind turns clockwise around it in the Northern Hemisphere." },
+  { t: "cyclogenesis", nws: "cyclogenesis",
+    d: "A low forming or strengthening." },
+  { t: "bomb", also: ["bombogenesis", "bombs out"], nws: "bomb",
+    d: "A low that strengthens very fast: its central pressure drops about 24 mb or more in 24 hours (that's the threshold at 60° N, Southcentral Alaska's latitude; it's a bit less farther south)." },
+  { t: "deepen", also: ["deepening", "deepens"], nws: "cyclogenesis",
+    d: "A low \"deepening\" means its central pressure is dropping: the storm is getting stronger. A low that is \"filling\" is weakening." },
+  { t: "vertically stacked", also: ["stacked"], nws: "closed low",
+    d: "A low whose center lines up from the ground to high aloft. It's usually mature, slow and starting to weaken." },
+  { t: "dry slot", nws: "dry slot",
+    d: "A wedge of dry air that wraps into a storm behind its front, giving a break in the precipitation." },
+  { t: "wrap-around", also: ["wraparound"], nws: "trowal",
+    d: "Clouds and precipitation that curl around the back (north and west) side of a low." },
+  { t: "post-frontal", also: ["postfrontal"], nws: "cold front",
+    d: "Behind a front, after it passes. Post-frontal weather is usually colder, with showers instead of steady precipitation." },
+
+  // ----- Upper-level pattern -----
+  { t: "aloft", nws: "upper level",
+    d: "Up in the atmosphere, well above the ground." },
+  { t: "upper-level", also: ["upper level", "upper-air", "upper air"], nws: "upper level",
+    d: "High in the atmosphere, around 18,000 ft (500 mb) and up, where the steering winds and the jet stream are. As opposed to \"surface\" (at the ground)." },
+  { t: "mid-level", also: ["mid level", "mid-levels"], src: null,
+    d: "Roughly 7,000 to 20,000 ft up (about 800 to 500 mb), between the low levels and the upper levels." },
+  { t: "mb", also: ["millibar", "hPa", "500mb", "850mb", "700mb", "300mb"], nws: "millibar",
+    d: "Millibar, a unit of air pressure. Sea-level pressure averages about 1013 mb; the lower a low's number, the stronger the storm. Weather maps \"at\" a pressure show the air at about that height: 850 mb ≈ 5,000 ft, 700 mb ≈ 10,000 ft, 500 mb ≈ 18,000 ft, 300 mb ≈ 30,000 ft. (hPa is the same unit.)" },
+  { t: "jet stream", also: ["jet", "jet streak", "jet max", "subtropical jet", "sub-tropical jet"], nws: "jet stream",
+    d: "A narrow band of very strong wind high up, around 30,000 ft, that steers storms. A jet streak (jet max) is its fastest part; lows tend to form and strengthen near it. The subtropical jet is a second, more southern jet that can carry warm, moist air north." },
+  { t: "low-level jet", ams: "low-level-jet",
+    d: "A band of strong wind a few thousand feet above the ground, often just ahead of a cold front. It carries moisture in and can bring strong wind to ridgetops." },
+  { t: "barrier jet", ams: "barrier-jet",
+    d: "Strong wind that blows along a mountain range instead of over it, when air piles up against the mountains. Common along Alaska's Gulf coast." },
+  { t: "trough", also: ["troughing"], nws: "trough",
+    d: "A stretched-out area of lower pressure, on a surface map or in the upper-level winds (a dip in the lines). It usually brings clouds and precipitation." },
+  { t: "inverted trough", ams: "inverted-trough",
+    d: "A trough that points the opposite way from most: it reaches north from a low to the south. It can bring a band of precipitation and wind far from the low's center." },
+  { t: "ridge", also: ["ridging"], nws: "ridge",
+    d: "A stretched-out area of higher pressure (a hump in the upper-level lines). It usually brings drier, calmer weather. Not a mountain ridge." },
+  { t: "shortwave", also: ["short wave", "shortwave trough"], nws: "shortwave",
+    d: "A small, fast-moving dip (trough) in the upper-level winds. It often sets off a round of snow or rain as it passes." },
+  { t: "longwave", also: ["long wave", "longwave trough"], nws: "longwave trough",
+    d: "A big, slow-moving trough or ridge in the upper-level winds, thousands of miles across. It sets the overall pattern (where storms track) for days to weeks." },
+  { t: "disturbance", nws: "upper level",
+    d: "A general word for a small feature in the upper-level winds, such as a shortwave, that can set off clouds and precipitation." },
+  { t: "zonal", also: ["zonal flow"], nws: "zonal flow",
+    d: "Upper-level winds blowing mostly straight west to east. Storms move through quickly and the weather changes often." },
+  { t: "meridional", also: ["meridional flow"], nws: "meridional flow",
+    d: "Upper-level winds with big north-south swings: deep troughs and tall ridges. The opposite of zonal." },
+  { t: "amplified", also: ["amplify", "amplifies", "amplifying"], nws: "meridional flow",
+    d: "A wavy pattern with deep troughs and tall ridges. Systems move more north-south and often slow down." },
+  { t: "progressive", ams: "progressive-wave",
+    d: "A pattern where weather systems keep moving along quickly instead of stalling." },
+  { t: "split flow", nws: "split flow",
+    d: "The jet stream splits into a northern and a southern branch, often around a block. Storms that run into the split usually weaken. See the blocking guide under the 500 mb map." },
+  { t: "block", also: ["blocking", "blocking high", "blocking ridge", "omega block", "rex block"], ams: "blocking",
+    d: "A big high or low that sits nearly still for days and forces storms to go around it. See the blocking check and picture guide under the 500 mb map." },
+  { t: "digging", also: ["digs"], nws: "shortwave",
+    d: "A trough or shortwave pushing south, usually strengthening as it goes." },
+  { t: "upstream", also: ["downstream"], nws: "upstream",
+    d: "Upstream is where the weather is coming from (usually west); downstream is where it's going." },
+  { t: "synoptic", nws: "synoptic scale",
+    d: "Large-scale: the weather features hundreds to thousands of miles across, like the lows and highs on a surface map." },
+  { t: "mesoscale", nws: "mesoscale",
+    d: "Small-scale: features from a few miles to a couple hundred miles across, like a single snow band or a small low. Coarse models often miss them." },
+  { t: "baroclinic", also: ["baroclinic zone"], nws: "baroclinic zone",
+    d: "An area with a strong temperature contrast, like along a front. Storms form and strengthen in these zones." },
+  { t: "vorticity", also: ["vort max", "vort"], nws: "vorticity",
+    d: "Spin in the air. A pocket of high vorticity aloft (a \"vort max\") marks a shortwave; air rises ahead of it, bringing clouds and precipitation." },
+  { t: "divergence", also: ["diverge", "diverges", "divergent"], nws: "divergence",
+    d: "Air spreading apart. High up, it draws air up from below, which helps lows strengthen and precipitation form." },
+  { t: "convergence", also: ["converge", "converges", "convergent"], nws: "convergence",
+    d: "Air flowing together. Near the ground, the air has nowhere to go but up, which makes clouds and precipitation." },
+  { t: "thickness", ams: "thickness",
+    d: "The depth of air between two pressure levels (often 1000 to 500 mb). Lower thickness means colder air; forecasters use it to judge rain versus snow." },
+
+  // ----- Rising, sinking and moving air -----
+  { t: "advection", also: ["advect", "advects", "advecting", "warm air advection", "cold air advection"], nws: "advection",
+    d: "Something carried sideways by the wind, such as warm air, cold air or moisture moving in." },
+  { t: "WAA", cs: true, nws: "warm advection",
+    d: "Warm air advection: wind carrying warmer air in. It often comes with rising air and steady precipitation." },
+  { t: "CAA", cs: true, nws: "cold advection",
+    d: "Cold air advection: wind carrying colder air in. Snow levels drop." },
+  { t: "ascent", nws: "lift",
+    d: "Rising air. Rising air cools and makes clouds and precipitation. (In \"the low lifts north\" it just means moves north.)" },
+  { t: "isentropic lift", also: ["isentropic ascent", "isentropic"], nws: "isentropic lift",
+    d: "Air gently rising as it slides up and over colder, heavier air. It makes widespread steady precipitation." },
+  { t: "subsidence", also: ["subsiding"], nws: "subsidence",
+    d: "Sinking air, usually under high pressure. It warms and dries, so skies clear." },
+  { t: "dynamics", nws: "lift",
+    d: "Forecaster shorthand for the large-scale things that make air rise (a strong shortwave, the jet stream). \"Strong dynamics\" favor heavy precipitation." },
+  { t: "deformation", also: ["deformation zone", "deformation band"], nws: "deformation zone",
+    d: "Stretching of the airflow that can focus moisture into a long band of precipitation, often on the back side of a low." },
+  { t: "instability", also: ["unstable"], nws: "instability",
+    d: "Air that keeps rising once it gets a push, building showers. This is about the air, not the snowpack." },
+  { t: "convection", also: ["convective"], nws: "convection",
+    d: "Rising bubbles of warmer air that build tall clouds and showers. In winter that means snow showers, sometimes with graupel." },
+  { t: "saturated", also: ["saturation"], nws: "saturation",
+    d: "Air holding all the water vapor it can (100% humidity). Saturated air makes clouds and precipitation." },
+  { t: "mixing", also: ["mixed out", "mix out"], ams: "mixing",
+    d: "Wind stirring the lower air. It can break up an inversion or fog and bring stronger winds down to the ground." },
+  { t: "inversion", also: ["temperature inversion"], nws: "inversion",
+    d: "A layer where it gets warmer going up instead of colder. Cold air and fog get trapped in valleys, and the mountains above can be warmer than town." },
+  { t: "radiational cooling", also: ["radiative cooling"], nws: "radiational cooling",
+    d: "The ground cooling at night by losing heat to the sky. It's strongest with clear skies, light wind and fresh snow, and makes valley bottoms very cold." },
+  { t: "moisture plume", also: ["plume"], ams: "atmospheric-river",
+    d: "A long stream of moist air flowing north, often from the subtropics. Strong ones are atmospheric rivers." },
+  { t: "atmospheric river", ams: "atmospheric-river",
+    d: "A long, narrow plume of very moist air that can bring heavy precipitation, often with high snow levels." },
+
+  // ----- Wind -----
+  { t: "pressure gradient", also: ["gradient", "tight gradient"], nws: "pressure gradient",
+    d: "How fast the air pressure changes over a distance. A tight (strong) gradient, with the map's lines packed close together, means strong wind." },
+  { t: "isobar", nws: "isobar",
+    d: "A line on a weather map joining places with the same air pressure. Lines close together mean strong wind." },
+  { t: "gap wind", also: ["gap winds", "gap flow"], nws: "gap wind",
+    d: "Wind squeezed through a gap, pass or valley, which makes it much stronger. Examples: Turnagain Arm, Thompson Pass, Resurrection Bay at Seward, Whittier, and the Knik and Matanuska valleys." },
+  { t: "outflow", also: ["outflow wind", "outflow winds"], nws: "gap wind",
+    d: "In Alaska, cold, strong wind blowing out of interior valleys and passes toward the coast, when cold high pressure sits inland and lower pressure is over the Gulf." },
+  { t: "downslope", also: ["downsloping"], nws: "foehn",
+    d: "Wind blowing down a mountainside. The air warms and dries as it sinks." },
+  { t: "upslope", also: ["upsloping", "orographic"], nws: "orographic",
+    d: "Wind blowing up a mountainside. The rising air cools and wrings out extra precipitation on that side (\"orographic\" precipitation)." },
+  { t: "cross-barrier", also: ["cross barrier"], nws: "orographic",
+    d: "Wind blowing across a mountain range: wetter on the upwind side, drier on the downwind side." },
+  { t: "rain shadow", also: ["shadowing", "shadowed"], nws: "rain shadow",
+    d: "The drier area on the downwind side of mountains, where the air has already dropped its moisture and warms as it sinks." },
+  { t: "lee", also: ["leeward", "lee side"], nws: "leeward",
+    d: "The downwind side of a mountain or ridge. On slopes, it's where wind-blown snow gets deposited (wind loading)." },
+  { t: "windward", nws: "windward",
+    d: "The upwind side of a mountain or ridge, facing into the wind." },
+  { t: "onshore", also: ["onshore flow"], nws: "onshore flow",
+    d: "Wind blowing from the sea toward land. Along the Gulf coast it brings moist air and precipitation." },
+  { t: "offshore", also: ["offshore flow"], nws: "offshore flow",
+    d: "Wind blowing from land out to sea. Usually drier, and colder in winter." },
+  { t: "knots", also: ["kt", "kts", "knot"], nws: "knot",
+    d: "Nautical miles per hour. 1 knot = 1.15 mph, so 20 knots ≈ 23 mph and 50 knots ≈ 58 mph." },
+  { t: "gale", also: ["gale force"], nws: "gale warning",
+    d: "Winds of 39 to 54 mph (34 to 47 knots)." },
+  { t: "storm force", nws: "storm warning",
+    d: "Winds of 55 to 73 mph (48 to 63 knots)." },
+  { t: "hurricane force", nws: "hurricane force wind",
+    d: "Winds of 74 mph (64 knots) or more, even when it isn't a hurricane." },
+  { t: "blowing snow", nws: "blowing snow",
+    d: "Snow picked up off the ground and carried by the wind, cutting visibility. In the mountains it loads downwind (lee) slopes and builds wind slabs." },
+
+  // ----- Precipitation and snow -----
+  { t: "snow level", nws: "freezing level",
+    d: "The elevation where rain changes to snow." },
+  { t: "freezing level", nws: "freezing level",
+    d: "The height where the air drops to 32 °F. Snow usually falls about 1,000 ft below it before melting into rain (the snow level)." },
+  { t: "rain/snow mix", also: ["rain/snow", "mixed precipitation", "mixed precip", "wintry mix", "rain-snow mix"], nws: "mixed precipitation",
+    d: "Rain and snow (sometimes sleet or freezing rain) falling together or switching back and forth, usually near the snow level." },
+  { t: "freezing rain", also: ["freezing drizzle"], nws: "freezing rain",
+    d: "Rain or drizzle that falls as liquid but freezes on contact with cold ground, trees and snow, leaving a glaze of ice (a crust on the snowpack)." },
+  { t: "sleet", nws: "sleet",
+    d: "Snow that melts in a warm layer and refreezes into ice pellets before reaching the ground." },
+  { t: "graupel", nws: "graupel",
+    d: "Soft pellets of snow coated in rime, common in showers. It can roll into pockets and act as a weak layer in the snowpack." },
+  { t: "dendritic growth zone", also: ["DGZ"], ams: "dendritic-crystal",
+    d: "The layer where it is about 10 to 0 °F (−12 to −18 °C). Snow crystals grow there as fluffy, star-shaped dendrites, so when it's saturated with rising air, snowfall can pile up fast." },
+  { t: "snow ratio", also: ["snow-to-liquid ratio", "snow to liquid ratio", "snow ratios"], src: null,
+    d: "How many inches of snow one inch of water makes. About 10 to 1 is typical; cold, fluffy snow can be 15 to 20 to 1, and wet coastal snow 5 to 8 to 1." },
+  { t: "QPF", cs: true, nws: "quantitative precipitation forecast",
+    d: "Quantitative Precipitation Forecast: the forecast amount of liquid water (snow melted down), in inches." },
+  { t: "PoP", also: ["PoPs", "POP", "POPs"], cs: true, nws: "probability of precipitation",
+    d: "Probability of Precipitation: the chance, in percent, of at least 0.01 inch of liquid at a spot during the forecast period." },
+  { t: "stratus", nws: "stratus",
+    d: "A low, flat, gray layer of cloud. Low stratus often goes with fog." },
+
+  // ----- Models and forecasting -----
+  { t: "guidance", also: ["model guidance"], nws: "guidance",
+    d: "Computer forecast model output that forecasters use." },
+  { t: "solution", also: ["solutions"], ams: "numerical-forecasting",
+    d: "One model's version of how a storm or pattern will play out." },
+  { t: "ensemble", also: ["ensembles"], nws: "ensemble",
+    d: "A model run many times with slightly different starting conditions. If the runs agree, confidence is high; if they spread apart, the forecast is uncertain." },
+  { t: "deterministic", also: ["operational"], ams: "deterministic-forecast",
+    d: "A single, full-detail run of a model, as opposed to an ensemble of runs." },
+  { t: "run-to-run", also: ["run to run"], ams: "numerical-forecasting",
+    d: "How a model's forecast changes from one run to the next (new runs come every 6 or 12 hours). Big changes mean low confidence." },
+  { t: "GFS", cs: true, nws: "GFS",
+    d: "Global Forecast System: the US (NOAA) global weather model, run 4 times a day out to 16 days." },
+  { t: "ECMWF", also: ["ECWMF", "EC", "Euro", "European"], cs: true, web: "https://www.ecmwf.int/",
+    d: "The European Centre for Medium-Range Weather Forecasts' global model, the \"Euro\". Often among the most accurate several days out." },
+  { t: "Canadian", also: ["GEM", "CMC", "GDPS"], cs: true, src: null,
+    d: "Canada's global weather model (GEM, run by the Canadian Meteorological Centre)." },
+  { t: "NAM", cs: true, nws: "North American Mesoscale",
+    d: "North American Mesoscale model: a US model with finer detail than the GFS, out to about 3.5 days." },
+  { t: "HRRR", cs: true, nws: "HRRR",
+    d: "High-Resolution Rapid Refresh: a detailed US model run often, out to about 2 days. It has an Alaska version." },
+  { t: "RRFS", cs: true, src: null,
+    d: "Rapid Refresh Forecast System: NOAA's newer high-detail, rapidly updated model." },
+  { t: "NBM", also: ["National Blend", "National Blend of Models"], cs: true, nws: "NBM",
+    d: "National Blend of Models: NOAA's blend of many models, often the starting point for NWS forecasts." },
+
+  // ----- Alerts and place names -----
+  { t: "warning", also: ["watch", "advisory", "advisories", "warnings", "watches"], nws: "warning",
+    d: "NWS alert levels. A Watch: hazardous weather is possible. A Warning: it's expected or happening and is dangerous. An Advisory: less serious, but still a hazard or a nuisance." },
+  { t: "AKPEN", also: ["AKPen", "Akpen"], cs: true, src: null,
+    d: "The Alaska Peninsula." },
+  { t: "PWS", cs: true, src: null,
+    d: "Prince William Sound." },
+  { t: "Mat-Su", also: ["MatSu", "Mat-su", "Matsu"], cs: true, src: null,
+    d: "The Matanuska-Susitna valleys (Palmer, Wasilla, Hatcher Pass area)." },
+  { t: "Kennedy Entrance", src: null,
+    d: "The strait between the outer Kenai Peninsula and the Barren Islands, at the mouth of Cook Inlet." },
 ];
 
-// Build the "Terms used" list for a piece of text.
-function buildGlossary(text) {
-  // Match whole words only, allowing a few endings: "trough" matches "troughs" and
-  // "troughing", but "ridge" does NOT match "ridgetop" (a different meaning).
-  // \b = word boundary; (s|es|ing|ed|ion|al)? = optional ending; "i" = ignore case.
-  const found = GLOSSARY.filter(([term]) =>
-    new RegExp(`\\b${term}(s|es|ing|ed|ion|al)?\\b`, "i").test(text));
-  if (found.length === 0) return null;
-  const det = el("details");
-  det.appendChild(el("summary", null, `Terms used (${found.length})`));
-  const ul = el("ul", "glossary");
-  for (const [term, def] of found) {
-    const li = el("li");
-    li.appendChild(el("b", null, term + ": "));
-    li.appendChild(document.createTextNode(def));
-    ul.appendChild(li);
-  }
-  det.appendChild(ul);
-  return det;
+// Turn each term's names into a "regular expression" (a text pattern) once,
+// when the page opens. For "shortwave" with also: ["short wave", "shortwave trough"] it builds
+//   \b(?:shortwave[-\s]?trough|short[-\s]?wave|shortwave)(?:s|es|ed|ing)?\b
+// \b = edge of a word, so "ridge" doesn't match inside "ridgetop".
+// [-\s]? = a hyphen, a space or nothing, so "short wave", "short-wave" and
+// "shortwave" all match. Longer names are tried first.
+// "g" = find every match, "i" = ignore upper/lower case (left off when cs is true).
+for (const term of TERMS) {
+  const names = [term.t, ...(term.also || [])].sort((a, b) => b.length - a.length);
+  const escape = w => w.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");   // treat . ( / etc. as plain text
+  const pattern = names.map(n => n.split(/[\s-]+/).map(escape).join("[-\\s]?")).join("|");
+  term.re = new RegExp(`\\b(?:${pattern})(?:s|es|ed|ing)?\\b`, term.cs ? "g" : "gi");
 }
+
+// Every term found in one piece of text, in order: [{ start, end, term }].
+// Where two terms overlap ("occluded front" and "front"), the longer one wins.
+function findTerms(text) {
+  const hits = [];
+  for (const term of TERMS) {
+    term.re.lastIndex = 0;                         // start each search at the beginning
+    let m;
+    while ((m = term.re.exec(text))) hits.push({ start: m.index, end: m.index + m[0].length, term });
+  }
+  // Sort by where they start; at the same start, longest first
+  hits.sort((a, b) => a.start - b.start || (b.end - b.start) - (a.end - a.start));
+  const kept = [];
+  let upTo = 0;                                    // end of the last match we kept
+  for (const h of hits) if (h.start >= upTo) { kept.push(h); upTo = h.end; }
+  return kept;
+}
+
+// The terms underlined in the discussions on screen now (for the panel's list).
+// A "Set" is a list that holds each thing only once.
+const termsOnPage = new Set();
+
+// Put a piece of text into "box", with each term from the list turned into a
+// dotted-underlined button. Each term is underlined only the first time it shows
+// up in a paragraph, so the text doesn't turn into a sea of underlines.
+function addTextWithTerms(box, text) {
+  const done = new Set();
+  let pos = 0;                                     // how much of the text is already in the box
+  for (const { start, end, term } of findTerms(text)) {
+    if (done.has(term)) continue;
+    done.add(term);
+    termsOnPage.add(term);
+    box.append(text.slice(pos, start));            // the plain text before the term
+    const b = el("button", "term", text.slice(start, end));
+    b.type = "button";
+    b.dataset.term = TERMS.indexOf(term);          // which term it is (its place in the list)
+    box.appendChild(b);
+    pos = end;
+  }
+  box.append(text.slice(pos));                     // the rest of the text
+  return box;
+}
+
+// Where a term's definition comes from, as a link: "NWS glossary: occluded front ↗"
+function termSource(term) {
+  if (term.nws) return extLink(`NWS glossary: ${term.nws} ↗`,
+    "https://forecast.weather.gov/glossary.php?word=" + encodeURIComponent(term.nws));
+  if (term.ams) return extLink(`AMS glossary: ${term.ams.replace(/-/g, " ")} ↗`,
+    `https://glossary.ametsoc.org/wiki/${term.ams}/`);
+  if (term.web) return extLink(`${new URL(term.web).hostname} ↗`, term.web);
+  return document.createTextNode("Plain-language note (no glossary entry).");
+}
+
+// Show one term's meaning in the card at the top of the panel
+// (on a phone, the card pops up at the bottom of the screen instead; see the style section).
+function showTerm(term) {
+  const card = document.getElementById("term-card");
+  const close = el("button", "close", "×");
+  close.type = "button";
+  close.setAttribute("aria-label", "Close");
+  close.onclick = hideTerm;
+  const src = el("div", "term-src");
+  src.appendChild(termSource(term));
+  card.replaceChildren(close, el("b", null, term.t), el("p", null, term.d), src);
+  card.hidden = false;
+  card.closest(".terms-panel").scrollTop = 0;      // on a wide screen, scroll the panel back to the card
+  // Color every underlined copy of this term, so you can see which one is showing
+  document.querySelectorAll("button.term").forEach(b => b.classList.toggle("active", TERMS[b.dataset.term] === term));
+}
+function hideTerm() {
+  document.getElementById("term-card").hidden = true;
+  document.querySelectorAll("button.term.active").forEach(b => b.classList.remove("active"));
+}
+
+// A row of small buttons, one per term; tapping one shows its meaning
+function termChips(terms) {
+  const row = el("div", "term-chips");
+  for (const term of terms) {
+    const b = el("button", null, term.t);
+    b.type = "button";
+    b.onclick = () => showTerm(term);
+    row.appendChild(b);
+  }
+  return row;
+}
+
+// Fill the list under the search box. With nothing typed: the terms in today's
+// discussions, then all terms (folded). With something typed: the matching
+// terms with their meanings, then a link to search the NWS glossary for it.
+function renderTermList() {
+  const box = document.getElementById("term-results");
+  const q = document.getElementById("term-search").value.trim().toLowerCase();
+  const byName = (a, b) => a.t.localeCompare(b.t);         // A to Z
+  if (!q) {
+    const today = [...termsOnPage].sort(byName);
+    const all = el("details");
+    all.appendChild(el("summary", null, `All ${TERMS.length} terms`));
+    all.appendChild(termChips([...TERMS].sort(byName)));
+    box.replaceChildren(
+      el("p", "label", `In today's discussions (${today.length})`),
+      today.length ? termChips(today) : el("div", "meta", "None yet (the discussions may still be loading)."),
+      all);
+    return;
+  }
+  // Rank the matches: 0 = the name starts with what you typed, 1 = a name contains
+  // it, 2 = only the definition mentions it. Then A to Z within each rank.
+  const rank = term => {
+    const names = [term.t, ...(term.also || [])].map(n => n.toLowerCase());
+    if (names.some(n => n.startsWith(q))) return 0;
+    if (names.some(n => n.includes(q))) return 1;
+    return term.d.toLowerCase().includes(q) ? 2 : 3;
+  };
+  const found = TERMS.map(term => ({ term, r: rank(term) })).filter(x => x.r < 3)
+                     .sort((a, b) => a.r - b.r || byName(a.term, b.term)).slice(0, 12);
+  const parts = [];
+  for (const { term } of found) {
+    const item = el("div", "term-result");
+    const src = el("div", "term-src");
+    src.appendChild(termSource(term));
+    item.append(el("b", null, term.t), el("p", null, term.d), src);
+    parts.push(item);
+  }
+  // Always offer the full NWS glossary too (it opens in a new tab)
+  const more = el("div", "meta");
+  more.append(found.length ? "Not what you need? " : "Not in this list. ");
+  more.appendChild(extLink(`Search the NWS glossary for "${q}" ↗`,
+    "https://forecast.weather.gov/glossary.php?word=" + encodeURIComponent(q)));
+  parts.push(more);
+  box.replaceChildren(...parts);
+}
+
+// Tapping an underlined word: one listener for the whole page ("event delegation")
+document.addEventListener("click", ev => {
+  const b = ev.target.closest && ev.target.closest("button.term");
+  if (b) showTerm(TERMS[b.dataset.term]);
+});
+document.addEventListener("keydown", ev => { if (ev.key === "Escape") hideTerm(); });
+document.getElementById("term-search").addEventListener("input", renderTermList);
 
 // Fill a panel: keeps its <h3> title, replaces everything else.
 function resetPanel(panel) {
@@ -1498,12 +1910,12 @@ function addUnwrapped(container, text) {
   const box = el("div", "wx-text");
   if (bullets.length) {
     const ul = el("ul", "key-msgs");
-    bullets.forEach(b => ul.appendChild(el("li", null, b)));
+    bullets.forEach(b => ul.appendChild(addTextWithTerms(el("li"), b)));
     box.appendChild(ul);
   }
   // Skip "Key message..." / "DISCUSSION:" label lines; the list above covers them.
   paragraphs.filter(p => !/^(key messages?|discussion)\W*$/i.test(p))
-            .forEach(p => box.appendChild(el("p", null, p)));
+            .forEach(p => box.appendChild(addTextWithTerms(el("p"), p)));
   container.appendChild(box);
 }
 
@@ -1522,7 +1934,7 @@ async function loadAvg(avgRequest) {
     if (end >= 0) disc = disc.slice(0, end);
     panel.appendChild(el("div", "meta", "NWS Anchorage Avalanche Weather Guidance, issued " + fmtTime(prod.issuanceTime)));
     addUnwrapped(panel, disc || "No discussion found in this product.");
-    const g = buildGlossary(disc); if (g) panel.appendChild(g);
+    renderTermList();                              // list the terms it used in the Weather terms panel
     const a = el("a", null, "Full Avalanche Weather Guidance (zone tables) →");
     a.href = "https://forecast.weather.gov/product.php?issuedby=AFC&product=AVG&site=afc";
     a.target = "_blank"; a.rel = "noopener";
@@ -1540,12 +1952,10 @@ async function loadAfd() {
     panel.appendChild(el("div", "meta", "NWS Anchorage, issued " + fmtTime(prod.issuanceTime) +
                                         ". Southwest Alaska and aviation sections left out."));
     const sections = splitAfd(prod.productText);
-    let shown = "";                                // all text shown, for the glossary
     for (const s of sections) {
       const isSouthcentral = /SOUTHCENTRAL/i.test(s.title);
       const isLongTerm = /LONG TERM/i.test(s.title);
       if (!isSouthcentral && !isLongTerm) continue;   // skip Southwest, Aviation, etc.
-      shown += " " + s.body;
       if (isSouthcentral) {
         panel.appendChild(el("p", "label", "Next 3 days"));
         addUnwrapped(panel, s.body);
@@ -1557,7 +1967,7 @@ async function loadAfd() {
         panel.appendChild(det);
       }
     }
-    const g = buildGlossary(shown); if (g) panel.appendChild(g);
+    renderTermList();                              // list the terms it used in the Weather terms panel
     const a = el("a", null, "Full forecast discussion on weather.gov →");
     a.href = "https://forecast.weather.gov/product.php?site=NWS&issuedby=AFC&product=AFD&format=CI&version=1&glossary=1";
     a.target = "_blank"; a.rel = "noopener";
@@ -3524,6 +3934,8 @@ function loadObservations() {
 }
 
 function loadWeather() {
+  termsOnPage.clear();                             // the discussions are about to be drawn again
+  hideTerm();
   // Download the AVG once; the regional summary and the zone tables both use it.
   const avgRequest = getNwsProduct("AVG");
   // These run side by side; each one handles its own errors.
@@ -3657,6 +4069,7 @@ async function loadHistory() {
 // Set up the fold-up cards written in the HTML above (data-fold), then hook up
 // the Refresh button, then run once now.
 document.querySelectorAll("[data-fold]").forEach(card => setupFold(card, card.dataset.fold, card.hasAttribute("data-open")));
+renderTermList();                                  // the Weather terms panel's list, until the discussions arrive
 document.getElementById("refresh").addEventListener("click", () => { loadAll(); loadWeather(); loadObservations(); loadHistory(); });
 loadAll();
 loadWeather();
