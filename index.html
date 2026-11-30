@@ -265,7 +265,9 @@
   .ua-grid .sat-title { color: var(--text); margin: 0; }   /* the level name above each loop */
   /* Blocking check above the upper-air loops: a sentence, then a small chart of
      forecast days (rows) by longitude (columns), orange where the 500 mb flow is blocked */
-  .block-box { max-width: 820px; margin: 0 auto 18px; }
+  .block-box { max-width: 820px; margin: 0 auto 10px; }
+  #blocking-wrap { width: 100%; text-align: left; }
+  #blocking-wrap .block-guide { max-width: 820px; margin: 0 auto; }
   .block-box p { margin: 4px 0; }
   .block-chart { width: 100%; max-width: 560px; display: block; margin: 6px 0; }
   .block-chart text { font-size: 11px; fill: var(--muted); }
@@ -485,13 +487,16 @@
     <!-- 5. Upper-air maps, one under the other: 300 mb (highest) at the top, down to 850 mb -->
     <div class="panel" data-fold="upper-air">
       <h3>Upper-air maps (satellite + observations + GFS analysis)</h3>
+      <!-- The blocking check and its guide. The script moves this whole block to just
+           under the 500 mb map (Paul, Nov 29, 2026); see loadUpperAir() -->
+      <div id="blocking-wrap">
       <div class="block-box" id="blocking"><div class="meta">Checking the GFS for blocking patterns…</div></div>
       <details class="meta block-guide">
         <summary>Blocking patterns to look for on the 500 mb map</summary>
         <p>Blocking is a large-scale pattern that stops the normal west-to-east movement of storms and highs. It often lasts a week or more
           (<a href="https://glossary.ametsoc.org/wiki/Blocking" target="_blank" rel="noopener">AMS glossary</a>).
           The drawings below are simplified, with north at the top and the wind blowing left to right (west to east). <span style="color:var(--series-1);font-weight:700">H</span> = high, <span style="color:var(--high);font-weight:700">L</span> = low.
-          Use them to check the automatic check above by eye, because it can miss blocks at Alaska's latitude.</p>
+          Use them to check the automatic check above against the 500 mb map, because it can miss blocks at Alaska's latitude.</p>
         <ul class="block-types">
           <li><svg viewBox="0 0 120 70" aria-hidden="true"><path d="M2,30 Q18,30 22,48 Q28,66 38,46 Q44,8 60,8 Q76,8 82,46 Q92,66 98,48 Q102,30 118,30"/><text class="lo" x="30" y="50">L</text><text class="hi" x="60" y="36">H</text><text class="lo" x="90" y="50">L</text></svg>
             <span><b>Omega block:</b> The 500 mb lines bend into the shape of the Greek letter Ω: a big high in the middle with a low on each side (low, high, low from west to east). The jet goes up and over the high, so the whole pattern sits still for days. On the map, look for the lines dipping, then making a tall loop north, then dipping again. <a href="https://en.wikipedia.org/wiki/Block_(meteorology)" target="_blank" rel="noopener">(source)</a></span></li>
@@ -505,6 +510,7 @@
             <span><b>Split flow:</b> The jet stream splits into a northern branch and a southern branch, often around a block. Storms that run into the split usually weaken. On the map, look for one band of lines that fans out into two. <a href="https://forecast.weather.gov/glossary.php?word=FLOW" target="_blank" rel="noopener">(NWS glossary)</a></span></li>
         </ul>
       </details>
+      </div>
       <div class="ua-grid" id="ua-grid"></div>
       <div class="meta">Source: <a href="https://a.atmos.washington.edu/~ovens/loops/" target="_blank" rel="noopener">University of Washington Atmospheric Sciences</a>. Updated every 3 hours. Play loop shows the last 24 hours.</div>
     </div>
@@ -1795,7 +1801,7 @@ async function loadBlocking() {
     // 2. The header is the answer itself (Paul, Nov 29, 2026). It says "possible", not
     //    "there is a block", because the check is still in testing.
     box.replaceChildren(el("div", "sat-title", lines.length ? "Blocking pattern possible." : "No blocking pattern detected."));
-    box.appendChild(el("div", "meta", "Automatic check near Alaska, in testing (beta). Treat it as a heads-up and confirm on the 500 mb map below."));
+    box.appendChild(el("div", "meta", "Automatic check near Alaska, in testing (beta). Treat it as a heads-up and confirm on the 500 mb map above."));
     const p = el("div");
     if (lines.length) {
       const ul = el("ul");                          // one line per flagged region
@@ -1842,7 +1848,7 @@ async function loadBlocking() {
       "\"First seen\" = the first analysis with this block since the check started on Nov 29, 2026; one analysis without it ends it. " +
       "Test: Tibaldi-Molteni index (heights rising toward the pole between 40N and 60N), blocked stretch at least 10 degrees wide. " +
       "It only knows longitude, so \"Alaska\" includes the Gulf, and it can miss blocks at Alaska's latitude: " +
-      "check the 500 mb map below with the guide."));
+      "check the 500 mb map above with the guide below."));
     const src = el("div", "meta");
     src.append(extLink("Tibaldi & Molteni 1990 →", "https://doi.org/10.3402/tellusa.v42i3.11882"), " ",
                extLink("GFS data (NOAA on AWS) →", "https://registry.opendata.aws/noaa-gfs-bdp-pds/"));
@@ -1865,6 +1871,9 @@ const UA_LEVELS = [
 ];
 const UA_FRAMES = 8;                              // 8 maps x 3 hours = 24 hours
 let uaResets = [];                                // each level's loop "reset" switch, so Refresh can stop them
+// The blocking check's box, found once and kept here, because each Refresh
+// empties the map grid (taking the box with it) before putting it back.
+const blockingWrap = document.getElementById("blocking-wrap");
 function loadUpperAir() {
   const grid = document.getElementById("ua-grid");
   uaResets.forEach(reset => reset());             // stop any loop still playing from before a Refresh
@@ -1888,6 +1897,8 @@ function loadUpperAir() {
     cap.appendChild(extLink("UW loop →", `https://a.atmos.washington.edu/~ovens/loops/wxloop.cgi?sat_${lvl.mb}+8`));
     fig.appendChild(cap);
     grid.appendChild(fig);
+    // Right under the 500 mb map: the blocking check and its picture guide
+    if (lvl.mb === 500) grid.appendChild(blockingWrap);
 
     // Map names for the last 30 hours, oldest first ("const" inside the for loop =
     // a separate list for each level)
