@@ -81,14 +81,8 @@ can read them, so a free GitHub Actions job
   `webcam-cache`, that the job replaces with one new commit every run, so the repository
   never holds more than about a day of pictures. Don't edit that branch; the next run
   replaces it.
-- Surface maps (on the same branch): the North Pacific analysis (NOAA Ocean Prediction
-  Center) and NWS Anchorage's Alaska analyses and forecasts
-  ([scripts/fetch-maps.mjs](scripts/fetch-maps.mjs)). NOAA keeps these at fixed addresses
-  and doesn't let other web pages see when each was made, so the job copies them and works
-  out each map's time from when NOAA posted it. **Not used by the page anymore** (since
-  Nov 29, 2026 the page shows NOAA's maps live with just the Zulu conversion).
 
-Apart from the webcam pictures and maps, the job only commits when something changed, as
+Apart from the webcam pictures, the job only commits when something changed, as
 "github-actions[bot]", straight to `main`.
 Run `git pull` before you edit, so your copy has its latest files.
 
@@ -98,8 +92,10 @@ Run `git pull` before you edit, so your copy has its latest files.
   station readings stop updating, check the Actions tab and turn it back on.
 
 Below the avalanche cards, each card folds up to its title: tap the title to open or fold
-it. At first only the mountain weather summary is open; after that, each browser remembers
-what you opened.
+it. At first only the mountain weather summary and the avalanche forecast are open. Inside
+each zone weather card, each part (webcams, NWS mountain forecast, station table, station
+graphs and wind roses, SNOTEL) folds the same way; at first the webcams and the station
+table are open. After that, each browser remembers what you opened.
 
 This page is an unofficial summary. Always read the full forecast from the avalanche
 center before you go.

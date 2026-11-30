@@ -308,7 +308,11 @@
   table.avg .sub { display: block; color: var(--muted); font-weight: 400; font-size: 0.78rem; }
   table.avg .snow { font-weight: 700; }
   .warn { color: var(--high); font-weight: 600; }
-  .zone-part { margin-top: 16px; }
+  /* The parts of a zone weather card (webcams, NWS forecast, stations ...), each with a
+     thin line above it. Each part folds on its own; its small gray title is the button,
+     with a little extra height so it's easy to tap on a phone. */
+  .zone-part { margin-top: 12px; padding-top: 8px; border-top: 1px solid var(--line); }
+  .zone-part > .fold-head { padding: 4px 0; }
   /* Webcams: as many pictures per row as fit, each at least 240px wide (5 across on a
      wide screen). min(240px, 45%) means "240px, or 45% of the row if that's smaller",
      which keeps 2 per row on a phone. */
@@ -549,7 +553,9 @@
 
   <!-- AVALANCHE FORECAST: one card per avalanche zone, side by side like the cards
        at the top. Filled in by loadAll() from the same forecasts. -->
-  <section class="wx" aria-label="Avalanche forecast" data-fold="discussions">
+  <!-- Open at first (data-open; Paul, Nov 30, 2026). Its saved name changed from
+       "discussions" so that browsers that had it folded start with it open too. -->
+  <section class="wx" aria-label="Avalanche forecast" data-fold="avalanche forecast" data-open>
     <h2 class="wx-title">Avalanche forecast</h2>
     <div class="meta">The rest of each zone's current forecast, after the bottom line: what the forecasters wrote
       about each avalanche problem, their discussion, and the weather.</div>
@@ -836,7 +842,9 @@ function save(key, value) {
 
 // Each card marked data-fold="<name>" folds up to just its title when you tap the
 // title, and opens again with another tap. Paul's starting setup (Nov 28, 2026):
-// only the mountain weather summary open, everything else folded.
+// only the mountain weather summary open, everything else folded; since Nov 30 the
+// "Avalanche forecast" section starts open too. Inside each zone weather card, each
+// part (webcams, NWS forecast, station table, graphs, SNOTEL) folds the same way.
 // The avalanche cards at the top don't fold. Each browser then remembers what you
 // opened or folded (saved as { name: true/false }, like the station check boxes).
 // (loadSaved and save are just below.)
@@ -2110,8 +2118,7 @@ const shortArea = area => area.replace(/ (Area|Pass)$/, "");
 
 // The NWS mountain forecast part of one zone panel.
 function buildAvgSection(zone, tables, issuedIso) {
-  const sec = el("div");
-  sec.appendChild(el("p", "label", "NWS mountain forecast"));
+  const sec = el("div");                          // (its title, "NWS mountain forecast", is in loadZoneWeather)
   if (tables.length === 0) {
     sec.appendChild(el("div", "meta", "This zone wasn't found in the current NWS product."));
     return sec;
@@ -2697,11 +2704,13 @@ function buildSiteToggles(kind, sites, onChange) {
   return row;
 }
 
-// Fill one zone's station box. Each station is fetched separately, side by
-// side, so one broken station doesn't stop the others.
-async function fillStations(zone, box) {
+// Fill one zone's station table box ("box") and graph box ("graphBox"; they fold
+// separately). Each station is fetched separately, side by side, so one broken
+// station doesn't stop the others.
+async function fillStations(zone, box, graphBox) {
   if (!zone.stations || zone.stations.length === 0) {
     box.replaceChildren(el("div", "meta", zone.stationsNote || "No weather stations picked for this zone yet."));
+    graphBox.replaceChildren(el("div", "meta", "No weather stations to graph."));
     return;
   }
   // .then(ok, fail): turn each download into {st, obs}, or {st, obs: null} if it failed.
@@ -2715,12 +2724,14 @@ async function fillStations(zone, box) {
 
   let detail = null;
   // Build the table and charts from the stations that are switched on.
-  // Runs now, and again whenever a box is ticked.
+  // Runs now, and again whenever a box is ticked (the boxes sit above the table,
+  // and switch a station off in the graphs too).
   function render() {
     const shown = results.filter(r => isShown("station", r.st));
     if (shown.length === 0) {
       detail = null;
       box.replaceChildren(toggles, el("div", "meta", "All stations are switched off. Tick one above to see it."));
+      graphBox.replaceChildren(el("div", "meta", "All stations are switched off. Tick one above the station table to see it."));
       return;
     }
     const table = el("table", "avg avg-sum");
@@ -2735,12 +2746,17 @@ async function fillStations(zone, box) {
     table.appendChild(body);
     const wrap = el("div", "table-wrap");
     wrap.appendChild(table);
-    detail = buildStationDetail(shown);
     const parts = [wrap, el("div", "meta",
-      "Big number = latest reading; small line = last 24 hours. Tap a station name for its history page."), detail.box];
+      "Big number = latest reading; small line = last 24 hours. Tap a station name for its history page.")];
     if (toggles) parts.unshift(toggles);
     box.replaceChildren(...parts);
-    detail.draw();                                 // draw now that the charts know their width
+    // The graphs and wind roses, in their own part below the table
+    detail = buildStationDetail(shown);
+    const anyReadings = shown.some(r => r.obs && r.obs.length);
+    graphBox.replaceChildren(anyReadings ? detail.box : el("div", "meta", "No station readings to graph right now."));
+    // Draw now that the charts are on the page. If their part is folded they have no
+    // width yet; they're drawn again when it opens (see toggleFold).
+    detail.draw();
   }
   render();
   chartDrawers.push(() => detail && detail.draw()); // and again if the window changes size
@@ -3395,9 +3411,9 @@ async function fillSnotel(boxes) {
 }
 
 // Build one panel per weather zone. Each panel has, top to bottom (Paul's order):
-//   webcams, NWS mountain forecast (filled in when the AVG arrives), weather
-//   stations (table, week of graphs, wind rose), and SNOTEL graphs (filled in
-//   when the NRCS data arrives).
+//   webcams, NWS mountain forecast (filled in when the AVG arrives), the weather
+//   station table, the stations' week of graphs and wind roses, and SNOTEL graphs
+//   (filled in when the NRCS data arrives). Each of these parts folds on its own.
 async function loadZoneWeather(avgRequest) {
   const box = document.getElementById("zone-wx");
   camTimers.forEach(t => clearInterval(t));        // stop any loops from before a Refresh
@@ -3413,28 +3429,35 @@ async function loadZoneWeather(avgRequest) {
     p.appendChild(el("h3", null, zone.label));
     setupFold(p, "zone: " + zone.label, false);    // folded at first (tap the name to open)
 
-    p.appendChild(buildCamSection(zone));          // 1. webcams
+    // Each part of the card also folds up on its own: tap its small gray title
+    // (Paul, Nov 30, 2026: webcams and the station table open at first, the rest
+    // folded). Each part's choice is remembered under a name like
+    // "zone: Girdwood: webcams", the same way as the cards themselves.
+    // part() makes one part: a title, then a box that is filled in later.
+    function part(key, title, openAtFirst, loadingText) {
+      const sec = el("div", "zone-part");
+      sec.appendChild(el("p", "label", title));    // the title has to come first (setupFold uses it)
+      const inner = el("div");
+      inner.appendChild(el("div", "meta", loadingText));
+      sec.appendChild(inner);
+      setupFold(sec, `zone: ${zone.label}: ${key}`, openAtFirst);
+      p.appendChild(sec);
+      return inner;
+    }
 
-    const fc = el("div", "zone-part");             // 2. NWS mountain forecast
-    const avgBox = el("div");
-    avgBox.appendChild(el("div", "meta", "Loading the NWS mountain forecast…"));
-    fc.appendChild(avgBox);
-    p.appendChild(fc);
+    const cams = buildCamSection(zone);            // 1. webcams (its title is already first)
+    setupFold(cams, `zone: ${zone.label}: webcams`, true);
+    p.appendChild(cams);
 
-    const wx = el("div", "zone-part");             // 3. weather stations
-    wx.appendChild(el("p", "label", "Weather stations"));
-    const wxBox = el("div");
-    wxBox.appendChild(el("div", "meta", "Loading station readings…"));
-    wx.appendChild(wxBox);
-    p.appendChild(wx);
-    fillStations(zone, wxBox);                     // runs in the background
-
-    const sno = el("div", "zone-part");            // 4. SNOTEL
-    sno.appendChild(el("p", "label", `SNOTEL, past ${SNOTEL_DAYS} days`));
-    const snotelBox = el("div");
-    snotelBox.appendChild(el("div", "meta", "Loading SNOTEL data…"));
-    sno.appendChild(snotelBox);
-    p.appendChild(sno);
+    const avgBox = part("forecast", "NWS mountain forecast", false,          // 2. NWS mountain forecast
+                        "Loading the NWS mountain forecast…");
+    const wxBox = part("stations", "Weather stations", true,                 // 3. station table
+                       "Loading station readings…");
+    const graphBox = part("graphs", `Station graphs and wind roses, past ${STATION_DAYS} days`, false,  // 4. graphs
+                          "Loading station readings…");
+    fillStations(zone, wxBox, graphBox);           // runs in the background
+    const snotelBox = part("snotel", `SNOTEL, past ${SNOTEL_DAYS} days`, false,  // 5. SNOTEL
+                           "Loading SNOTEL data…");
 
     box.appendChild(p);
     avgBoxes.push(avgBox); snotelBoxes.push(snotelBox);
