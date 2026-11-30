@@ -1780,11 +1780,7 @@ async function loadBlocking() {
     const r = await fetch(`${BLOCKING_URL}?t=${Date.now()}`);   // "?t=" = ask for a fresh copy
     if (!r.ok) throw new Error(r.status === 404 ? "no copy yet" : "GitHub answered " + r.status);
     const data = await r.json();
-    box.replaceChildren(el("div", "sat-title", "Blocking near Alaska right now (in testing)"));
-    // Still in testing (Paul, Nov 29, 2026), so the wording says "possible", not "there is a block"
-    box.appendChild(el("div", "meta", "This automatic check is in testing (beta). Treat it as a heads-up and confirm on the 500 mb map below."));
-
-    // 1. The sentence. "since" = the first analysis this block showed up in.
+    // 1. Find the regions flagged now. "since" = the first analysis this block showed up in.
     const lines = [];
     for (const reg of data.regions.filter(x => x.blocked)) {
       const days = (Date.parse(data.run) - Date.parse(reg.since)) / DAY;   // how long so far
@@ -1792,21 +1788,24 @@ async function loadBlocking() {
       // 3+ days = "persistent" (my rule; the paper's index is one map at a time)
       lines.push(`${reg.name} (first seen ${fmtTime(reg.since)}; ${howLong}${days >= 3 ? ", persistent" : ""})`);
     }
+
+    // 2. The header is the answer itself (Paul, Nov 29, 2026). It says "possible", not
+    //    "there is a block", because the check is still in testing.
+    box.replaceChildren(el("div", "sat-title", lines.length ? "Blocking pattern possible." : "No blocking pattern detected."));
+    box.appendChild(el("div", "meta", "Automatic check near Alaska, in testing (beta). Treat it as a heads-up and confirm on the 500 mb map below."));
     const p = el("div");
     if (lines.length) {
-      p.appendChild(el("b", null, "Blocking pattern possible:"));
-      const ul = el("ul");                          // one line per blocked region
+      const ul = el("ul");                          // one line per flagged region
       lines.forEach(t => ul.appendChild(el("li", null, t)));
       p.appendChild(ul);
     } else {
-      p.textContent = "No blocking pattern detected near Alaska right now.";
       // If a block ended recently, say when it was last seen (the newest one)
       const ended = data.regions.filter(x => x.last_seen).sort((a, b) => Date.parse(b.last_seen) - Date.parse(a.last_seen))[0];
-      if (ended) p.append(` Last possible block: ${ended.name}, last seen ${fmtTime(ended.last_seen)}.`);
+      if (ended) p.textContent = `Last possible block: ${ended.name}, last seen ${fmtTime(ended.last_seen)}.`;
     }
     box.appendChild(p);
 
-    // 2. The strip, drawn as SVG (shapes the browser draws, so it stays sharp)
+    // 3. The strip, drawn as SVG (shapes the browser draws, so it stays sharp)
     const NS = "http://www.w3.org/2000/svg";
     const svgEl = (tag, attrs, text) => {
       const n = document.createElementNS(NS, tag);
