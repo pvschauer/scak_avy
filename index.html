@@ -441,6 +441,7 @@
     <!-- 4. Surface maps: OPC North Pacific, then NWS Alaska analyses and forecasts in tabs -->
     <div class="panel" data-fold="surface">
       <h3>Surface maps</h3>
+      <div class="meta" id="zulu-now"></div>
       <div class="sfc-stack">
         <figure>
           <figcaption class="sat-title">North Pacific surface analysis</figcaption>
@@ -1621,16 +1622,48 @@ const SFC_FORECASTS = [
   { label: "96 h forecast", key: "PWBM99" },
 ];
 
-// The time line above a map, e.g. "Analysis: Sun, Nov 29, 3:00 PM" or
-// "48 h forecast for Tue, Dec 1, 3:00 AM". m = one map from the copy's list.
+// A time in Zulu (UTC), the way the maps print it, e.g. "00Z Mon 11/30"
+function zulu(iso) {
+  const d = new Date(iso);
+  const day = d.toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short" });
+  return `${pad(d.getUTCHours())}${d.getUTCMinutes() ? pad(d.getUTCMinutes()) : ""}Z ${day} ${d.getUTCMonth() + 1}/${d.getUTCDate()}`;
+}
+
+// "AKST" or "AKDT": which Alaska time was in effect at that moment. The browser's
+// time zone rules for "America/Anchorage" know the daylight-time dates (2nd Sunday
+// in March to 1st Sunday in November), so nobody has to know which one it is.
+function akZone(iso) {
+  return new Intl.DateTimeFormat("en-US", { timeZone: "America/Anchorage", timeZoneName: "short" })
+    .formatToParts(new Date(iso)).find(p => p.type === "timeZoneName").value;
+}
+
+// The line at the top of the surface maps: the time now in Zulu and in Alaska,
+// and how many hours apart they are right now (9 in AKST, 8 in AKDT).
+function showZuluNow() {
+  const box = document.getElementById("zulu-now");
+  const now = new Date();
+  const iso = now.toISOString();
+  // Alaska's clock hour minus the UTC hour, e.g. 19 - 4 = 15 -> 9 hours behind after wrapping around 24
+  const akHour = Number(new Intl.DateTimeFormat("en-US", { timeZone: "America/Anchorage", hour: "numeric", hourCycle: "h23" }).format(now));
+  const diff = ((now.getUTCHours() - akHour) + 24) % 24;
+  const zNow = `${pad(now.getUTCHours())}${pad(now.getUTCMinutes())}Z`;
+  box.textContent = `Now: ${zNow} = ${fmtTime(iso)} ${akZone(iso)}. ${akZone(iso)} is Zulu (UTC) minus ${diff} hours.`;
+}
+
+// The time line above a map, e.g. "Analysis: Sun, Nov 29, 3:00 PM AKST (00Z Mon 11/30)" or
+// "48 h forecast for Tue, Dec 1, 3:00 AM AKST (12Z Tue 12/1)". m = one map from the copy's list.
 function sfcTimeText(m, isForecast) {
-  const when = fmtTime(m.valid);
+  const when = `${fmtTime(m.valid)} ${akZone(m.valid)} (${zulu(m.valid)})`;
   if (!isForecast) return "Analysis: " + when;
   const past = new Date(m.valid).getTime() < Date.now() ? " (that time has passed; a new one comes once a day)" : "";
   return `${m.lead} h forecast for ${when}${past}`;
 }
 
+let zuluTimer = null;
 async function loadSurfaceMaps() {
+  showZuluNow();
+  clearInterval(zuluTimer);                       // keep the "Now" line current, once a minute
+  zuluTimer = setInterval(showZuluNow, 60 * 1000);
   // The job's list of copied maps, or {} if it can't be read
   let copy = {};
   try {
