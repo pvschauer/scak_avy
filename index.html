@@ -263,6 +263,15 @@
   .ua-grid .wx-img { max-width: 1014px; margin: 0 auto; }
   .ua-grid figcaption { font-size: 0.85rem; color: var(--muted); margin-top: 4px; }
   .ua-grid .sat-title { color: var(--text); margin: 0; }   /* the level name above each loop */
+  /* Blocking check above the upper-air loops: a sentence, then a small chart of
+     forecast days (rows) by longitude (columns), orange where the 500 mb flow is blocked */
+  .block-box { max-width: 820px; margin: 0 auto 18px; }
+  .block-box p { margin: 4px 0; }
+  .block-chart { width: 100%; max-width: 560px; display: block; margin: 6px 0; }
+  .block-chart text { font-size: 11px; fill: var(--muted); }
+  .block-chart .on { fill: var(--series-2); }
+  .block-chart .off { fill: var(--line); }
+  .block-chart .edge { stroke: var(--muted); stroke-width: 0.6; stroke-dasharray: 2 2; }
   .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; font-size: 0.85rem; }
   /* Surface maps: the two maps one under the other, like the satellite loops */
   .sfc-stack { display: grid; gap: 22px; }
@@ -464,6 +473,7 @@
     <!-- 5. Upper-air maps, one under the other: 300 mb (highest) at the top, down to 850 mb -->
     <div class="panel" data-fold="upper-air">
       <h3>Upper-air maps (satellite + observations + GFS analysis)</h3>
+      <div class="block-box" id="blocking"><div class="meta">Checking the GFS for blocking patterns…</div></div>
       <div class="ua-grid" id="ua-grid"></div>
       <div class="meta">Source: <a href="https://a.atmos.washington.edu/~ovens/loops/" target="_blank" rel="noopener">University of Washington Atmospheric Sciences</a>. Updated every 3 hours. Play loop shows the last 24 hours.</div>
     </div>
@@ -1719,6 +1729,102 @@ async function loadSurfaceMaps() {
   }
   img.onerror = () => { note.textContent = "Couldn't load this map."; note.className = "warn"; };
   pick(analyses.length ? analyses.length - 1 : 3);   // open on the newest analysis
+}
+
+// --- Blocking check (above the upper-air maps) ---
+// The free GitHub job runs scripts/fetch-blocking.py every 30 minutes. It reads
+// the newest GFS forecast's 500 mb heights and runs the Tibaldi-Molteni (1990)
+// blocking test (https://doi.org/10.3402/tellusa.v42i3.11882) at every degree of
+// longitude, for forecast days 0 to 7. The page just shows its answer:
+//   1. one sentence per region with a block, e.g. "Bering Sea: Dec 2 to Dec 5 (4 days)"
+//   2. a small chart: one row per forecast day, one column per degree of longitude
+//      from 150E (Kamchatka) to 120W (western Canada), orange where it's blocked
+const BLOCKING_URL = "https://raw.githubusercontent.com/pvschauer/scak_avy/main/data/blocking.json";
+const BLOCK_W = 150, BLOCK_E = 240;               // chart edges, degrees east (240 = 120W)
+async function loadBlocking() {
+  const box = document.getElementById("blocking");
+  try {
+    const r = await fetch(`${BLOCKING_URL}?t=${Date.now()}`);   // "?t=" = ask for a fresh copy
+    if (!r.ok) throw new Error(r.status === 404 ? "no copy yet" : "GitHub answered " + r.status);
+    const data = await r.json();
+    const day = iso => new Date(iso).toLocaleDateString("en-US", { timeZone: "America/Anchorage", month: "short", day: "numeric" });
+    box.replaceChildren(el("div", "sat-title", "Blocking patterns near Alaska (next 7 days)"));
+
+    // 1. The sentences. For each region, find the runs of back-to-back days it's blocked.
+    const lines = [];
+    for (const reg of data.regions) {
+      let start = null;                            // first day of the run we're in (null = not in one)
+      data.days.forEach((d, i) => {
+        const on = d.regions.includes(reg.name);
+        if (on && start === null) start = i;
+        const last = i === data.days.length - 1;
+        if (start !== null && (!on || last)) {     // the run just ended: write it down
+          const end = on ? i : i - 1;
+          const n = end - start + 1;
+          const when = n === 1 ? day(data.days[start].valid) : `${day(data.days[start].valid)} to ${day(data.days[end].valid)}`;
+          // 3+ days in a row = "persistent" (my rule; the paper's index is day by day)
+          lines.push(`${reg.name}: ${when} (${n} day${n > 1 ? "s" : ""}${n >= 3 ? ", persistent" : ""})`);
+          start = null;
+        }
+      });
+    }
+    if (lines.length) {
+      box.appendChild(el("p", null, "Blocked flow in the GFS forecast:"));
+      const ul = el("ul");
+      lines.forEach(t => ul.appendChild(el("li", null, t)));
+      box.appendChild(ul);
+    } else {
+      box.appendChild(el("p", null, "No blocking near Alaska in the GFS forecast for the next 7 days."));
+    }
+
+    // 2. The chart, drawn as SVG (shapes the browser draws, so it stays sharp)
+    const NS = "http://www.w3.org/2000/svg";
+    const svgEl = (tag, attrs, text) => {
+      const n = document.createElementNS(NS, tag);
+      for (const k in attrs) n.setAttribute(k, attrs[k]);
+      if (text !== undefined) n.textContent = text;
+      return n;
+    };
+    const cellW = 4, rowH = 14, left = 52, top = 26;      // sizes in drawing units
+    const cols = BLOCK_E - BLOCK_W;
+    const width = left + cols * cellW + 16, height = top + data.days.length * rowH + 16;
+    const svg = svgEl("svg", { viewBox: `0 0 ${width} ${height}`, class: "block-chart", role: "img",
+      "aria-label": lines.length ? "Blocked: " + lines.join("; ") : "No blocking near Alaska" });
+    // Region names across the top, with dashed lines at their edges
+    data.regions.forEach((reg, i) => {
+      const x0 = left + (reg.west - BLOCK_W) * cellW, x1 = left + (reg.east - BLOCK_W) * cellW;
+      const short = reg.name.split(" / ")[0];             // "Bering Sea", "Alaska", ...
+      svg.appendChild(svgEl("text", { x: (x0 + x1) / 2, y: 10 + (i % 2) * 11, "text-anchor": "middle" }, short));
+      svg.appendChild(svgEl("line", { x1: x0, x2: x0, y1: top - 4, y2: height - 14, class: "edge" }));
+    });
+    // One row per forecast day; each degree of longitude is a little box
+    data.days.forEach((d, row) => {
+      const y = top + row * rowH;
+      svg.appendChild(svgEl("text", { x: left - 4, y: y + 10, "text-anchor": "end" }, day(d.valid)));
+      for (let lon = BLOCK_W; lon < BLOCK_E; lon++) {
+        svg.appendChild(svgEl("rect", { x: left + (lon - BLOCK_W) * cellW, y, width: cellW, height: rowH - 3,
+          class: d.blocked[lon] === "1" ? "on" : "off" }));
+      }
+    });
+    // Longitude labels along the bottom (180 = the date line)
+    [[150, "150E"], [180, "180"], [210, "150W"], [240, "120W"]].forEach(([lon, t]) =>
+      svg.appendChild(svgEl("text", { x: left + (lon - BLOCK_W) * cellW, y: height - 3, "text-anchor": "middle" }, t)));
+    box.appendChild(svg);
+
+    // Each row is one moment a day (00Z = 3 PM Alaska time the day before, in winter)
+    const hourAk = new Date(data.days[0].valid).toLocaleTimeString("en-US", { timeZone: "America/Anchorage", hour: "numeric" });
+    box.appendChild(el("div", "meta",
+      `Orange = blocked at 500 mb. Each row = ${hourAk} Alaska time that day. GFS run of ${fmtTime(data.run)}. ` +
+      "Test: Tibaldi-Molteni index (heights rising toward the pole between 40N and 60N), " +
+      "blocked stretch at least 10 degrees wide. It only knows longitude, so \"Alaska\" includes the Gulf. " +
+      "A model forecast, not a promise: past about 5 days the GFS often misses blocks or ends them too soon."));
+    const src = el("div", "meta");
+    src.append(extLink("Tibaldi & Molteni 1990 →", "https://doi.org/10.3402/tellusa.v42i3.11882"), " ",
+               extLink("GFS data (NOAA on AWS) →", "https://registry.opendata.aws/noaa-gfs-bdp-pds/"));
+    box.appendChild(src);
+  } catch (e) {
+    box.replaceChildren(el("div", "warn", "Couldn't load the blocking check: " + e.message));
+  }
 }
 
 // --- Upper-air maps (University of Washington) ---
@@ -3397,7 +3503,7 @@ function loadWeather() {
   // Download the AVG once; the regional summary and the zone tables both use it.
   const avgRequest = getNwsProduct("AVG");
   // These run side by side; each one handles its own errors.
-  loadAvg(avgRequest); loadAfd(); SAT_LOOPS.forEach(loadSatLoop); loadSurfaceMaps(); loadUpperAir();
+  loadAvg(avgRequest); loadAfd(); SAT_LOOPS.forEach(loadSatLoop); loadSurfaceMaps(); loadUpperAir(); loadBlocking();
   loadZoneWeather(avgRequest);
 }
 

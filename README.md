@@ -33,7 +33,9 @@ browser each time the page opens:
   until you tick its box above the Front Range table.
 - GOES-West GeoColor and infrared satellite loops (NOAA/NESDIS STAR) and the 300, 500 and
   850 mb upper-air maps (University of Washington). The upper-air maps start on the newest map;
-  press Play loop for the last 24 hours.
+  press Play loop for the last 24 hours. Above them, a blocking check: which longitudes
+  from Kamchatka to western Canada have a blocked 500 mb flow in the GFS forecast for the
+  next 7 days (copied by the job below).
 - Surface maps: NOAA's North Pacific analysis and NWS Anchorage's Alaska analyses and
   forecasts, each with its time (Alaska time) above it, from the copy described below.
 - Webcams from CNFAIC and the [Alaska DOT&PF road weather site](https://roadweather.alaska.gov),
@@ -65,6 +67,11 @@ can read them, so a free GitHub Actions job
 - `data/stations.json`: a week of hourly readings from Peak 3 and Alyeska's Summit, Max's
   and Mid stations. Alyeska's pages only show 24 hours, so their week builds up over the
   first week the job runs.
+- `data/blocking.json`: the Tibaldi-Molteni (1990) blocking index
+  (https://doi.org/10.3402/tellusa.v42i3.11882) worked out from the newest GFS run's 500 mb
+  heights (1-degree grid, from NOAA's free copy on AWS), days 0 to 7
+  ([scripts/fetch-blocking.py](scripts/fetch-blocking.py), Python with pygrib). GFS runs
+  every 6 hours, so this file changes about 4 times a day.
 - Webcam pictures (not in `data/`): the newest picture from Alyeska's 7 webcams and the
   Arctic Valley camera, shrunk to 1024 pixels wide, kept for 24 hours
   ([scripts/fetch-webcams.mjs](scripts/fetch-webcams.mjs)). They go on a separate branch,
