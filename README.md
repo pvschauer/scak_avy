@@ -34,6 +34,8 @@ browser each time the page opens:
 - GOES-West GeoColor and infrared satellite loops (NOAA/NESDIS STAR) and the 300, 500 and
   850 mb upper-air maps (University of Washington). The upper-air maps start on the newest map;
   press Play loop for the last 24 hours.
+- Surface maps: NOAA's North Pacific analysis and NWS Anchorage's Alaska analyses and
+  forecasts, each with its time (Alaska time) above it, from the copy described below.
 - Webcams from CNFAIC and the [Alaska DOT&PF road weather site](https://roadweather.alaska.gov),
   each with a picture loop (CNFAIC: last 6 hours; DOT: last 12 hours, one picture per hour).
   Tap a DOT picture to step through every camera view at that site. Alyeska Resort's
@@ -69,8 +71,14 @@ can read them, so a free GitHub Actions job
   `webcam-cache`, that the job replaces with one new commit every run, so the repository
   never holds more than about a day of pictures. Don't edit that branch; the next run
   replaces it.
+- Surface maps (on the same branch): the North Pacific analysis (NOAA Ocean Prediction
+  Center) and NWS Anchorage's Alaska analyses and forecasts
+  ([scripts/fetch-maps.mjs](scripts/fetch-maps.mjs)). NOAA keeps these at fixed addresses
+  and doesn't let other web pages see when each was made, so the job copies them and works
+  out each map's time from when NOAA posted it. The page shows the copies with that time
+  above each map, so a new map appears up to about an hour after NOAA posts it.
 
-Apart from the webcam pictures, the job only commits when something changed, as
+Apart from the webcam pictures and maps, the job only commits when something changed, as
 "github-actions[bot]", straight to `main`.
 Run `git pull` before you edit, so your copy has its latest files.
 

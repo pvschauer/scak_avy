@@ -444,8 +444,9 @@
       <div class="sfc-stack">
         <figure>
           <figcaption class="sat-title">North Pacific surface analysis</figcaption>
+          <div class="meta" id="opc-time">Loading…</div>
           <a id="opc-link" target="_blank" rel="noopener"><img id="opc-img" class="wx-img" alt="North Pacific surface analysis map"></a>
-          <figcaption class="meta">The newest analysis, updated every 6 hours. Tap the map to open it full size.
+          <figcaption class="meta">The newest analysis, made every 6 hours. Tap the map to open it full size.
             <a href="https://ocean.weather.gov/Pac_tab.php" target="_blank" rel="noopener">NOAA Ocean Prediction Center →</a></figcaption>
         </figure>
         <figure>
@@ -453,7 +454,7 @@
           <div class="seg" id="sfc-tabs" role="group" aria-label="Pick a map"></div>
           <div class="meta" id="sfc-note"></div>
           <a id="sfc-link" target="_blank" rel="noopener"><img id="sfc-img" class="wx-img" alt="Alaska surface map"></a>
-          <figcaption class="meta">Each map's date and time are printed in its lower-left corner. Tap the map to open it full size.
+          <figcaption class="meta">Each map's time is also printed on it. Tap the map to open it full size.
             <a href="https://www.weather.gov/afc/surface" target="_blank" rel="noopener">NWS Anchorage →</a></figcaption>
         </figure>
       </div>
@@ -1600,46 +1601,75 @@ function runLoop(key, imgEl, label, btn, frames, word) {
 }
 
 // --- Surface maps ---
-// 1. The Ocean Prediction Center's North Pacific surface analysis: one picture
-//    at a fixed address that OPC replaces every 6 hours.
+// 1. The Ocean Prediction Center's North Pacific surface analysis, made every 6 hours.
 // 2. NWS Anchorage's Alaska surface maps, the same pictures as the tabs on
-//    https://www.weather.gov/afc/surface. They're saved at fixed addresses on
-//    NOAA's "fax" server (old radiofax chart names):
-//      PYCA00/01/02/03 = the analyses for 00, 06, 12 and 18 UTC. Each file keeps the
-//        latest map for that time of day, so together they are the last 24 hours.
-//        Each one shows up about 4 hours after its time (the 06Z map of Nov 27 says
-//        "created 09:45 UTC").
-//      PPBE00 = 24-hour forecast, PWBI99 = 48-hour, PWBM99 = 96-hour.
-//    The tabs list the analyses oldest to newest, then the forecasts, and open on
-//    the newest analysis. Which one is newest is worked out from the clock, so in
-//    the hour or so around a new map it can be off; the time printed on each map
-//    is always right.
+//    https://www.weather.gov/afc/surface: the analyses for 00, 06, 12 and 18 UTC
+//    (the last 24 hours) and the 24, 48 and 96-hour forecasts.
+// NOAA keeps each one at a fixed address and doesn't let other web pages read when
+// it was made, so the page couldn't tell a map's time. The free GitHub job copies the
+// maps about once an hour, works out each one's time (scripts/fetch-maps.mjs), and
+// saves both on the "webcam-cache" branch. The page shows those copies, so the time
+// above each map always belongs to that map. A copy can be up to about an hour behind
+// NOAA. If the copy can't be read, the page shows NOAA's maps without times.
+const MAP_COPY = "https://raw.githubusercontent.com/pvschauer/scak_avy/webcam-cache/maps/";
 const FAX = "https://tgftp.nws.noaa.gov/fax/";
+const OPC_URL = "https://ocean.weather.gov/shtml/P_full_00hrsfc.gif";
+const SFC_ANALYSES = ["PYCA00", "PYCA01", "PYCA02", "PYCA03"];   // 00, 06, 12, 18 UTC
 const SFC_FORECASTS = [
-  { label: "24 h forecast", file: "PPBE00" },
-  { label: "48 h forecast", file: "PWBI99" },
-  { label: "96 h forecast", file: "PWBM99" },
+  { label: "24 h forecast", key: "PPBE00" },
+  { label: "48 h forecast", key: "PWBI99" },
+  { label: "96 h forecast", key: "PWBM99" },
 ];
-function loadSurfaceMaps() {
-  const stamp = `?t=${Date.now()}`;               // ask for a fresh copy, not one the browser saved
-  const opcUrl = "https://ocean.weather.gov/shtml/P_full_00hrsfc.gif";
-  document.getElementById("opc-img").src = opcUrl + stamp;
-  document.getElementById("opc-link").href = opcUrl;
 
-  // The newest analysis: 4 hours ago, rounded down to a multiple of 6 hours (UTC)
-  const sixH = 6 * HOUR;
-  const newest = Math.floor((Date.now() - 4 * HOUR) / sixH) * sixH;
-  const tabs = [];
-  for (let k = 3; k >= 0; k--) {                  // oldest first
-    const t = new Date(newest - k * sixH);
-    const hh = t.getUTCHours();                   // 0, 6, 12 or 18
-    tabs.push({
-      label: `${pad(hh)}Z` + (k === 0 ? " (newest)" : ""),
-      file: `PYCA0${hh / 6}`,                    // 00Z -> PYCA00, 06Z -> PYCA01, ...
-      note: `Analysis for ${fmtTime(t.toISOString())} Alaska time (${pad(hh)}Z).`,
-    });
+// The time line above a map, e.g. "Analysis: Sun, Nov 29, 3:00 PM" or
+// "48 h forecast for Tue, Dec 1, 3:00 AM". m = one map from the copy's list.
+function sfcTimeText(m, isForecast) {
+  const when = fmtTime(m.valid);
+  if (!isForecast) return "Analysis: " + when;
+  const past = new Date(m.valid).getTime() < Date.now() ? " (that time has passed; a new one comes once a day)" : "";
+  return `${m.lead} h forecast for ${when}${past}`;
+}
+
+async function loadSurfaceMaps() {
+  // The job's list of copied maps, or {} if it can't be read
+  let copy = {};
+  try {
+    const r = await fetch(`${MAP_COPY}index.json?t=${Date.now()}`);   // "?t=" asks for a fresh list
+    if (r.ok) copy = (await r.json()).maps || {};
+  } catch (e) { /* no copy: use NOAA's maps without times */ }
+
+  // 1. North Pacific
+  const opcImg = document.getElementById("opc-img");
+  const opcLink = document.getElementById("opc-link");
+  const opcTime = document.getElementById("opc-time");
+  if (copy.opc) {
+    opcImg.src = opcLink.href = MAP_COPY + copy.opc.file;
+    opcTime.textContent = sfcTimeText(copy.opc, false);
+  } else {
+    opcImg.src = `${OPC_URL}?t=${Date.now()}`;     // "?t=" = a fresh copy, not one the browser saved
+    opcLink.href = OPC_URL;
+    opcTime.textContent = "Newest analysis (its time is printed on the map).";
   }
-  SFC_FORECASTS.forEach(f => tabs.push({ ...f, note: "Forecast map. Its valid time is printed on the map." }));
+
+  // 2. Alaska: the analyses oldest to newest by their time, then the forecasts
+  const tabs = [];
+  const analyses = SFC_ANALYSES.filter(k => copy[k])
+    .sort((a, b) => copy[a].valid.localeCompare(copy[b].valid));
+  if (analyses.length) {
+    analyses.forEach((k, i) => tabs.push({
+      label: `${pad(new Date(copy[k].valid).getUTCHours())}Z` + (i === analyses.length - 1 ? " (newest)" : ""),
+      url: MAP_COPY + copy[k].file,
+      time: sfcTimeText(copy[k], false),
+    }));
+  } else {
+    // No copy: NOAA's own files, in 00Z-to-18Z order, without times
+    SFC_ANALYSES.forEach((k, i) => tabs.push({
+      label: `${pad(i * 6)}Z`, url: `${FAX}${k}.gif`, time: "Analysis (its time is printed on the map).",
+    }));
+  }
+  SFC_FORECASTS.forEach(f => tabs.push(copy[f.key]
+    ? { label: f.label, url: MAP_COPY + copy[f.key].file, time: sfcTimeText(copy[f.key], true) }
+    : { label: f.label, url: `${FAX}${f.key}.gif`, time: "Forecast (its valid time is printed on the map)." }));
 
   const box = document.getElementById("sfc-tabs");
   const img = document.getElementById("sfc-img");
@@ -1653,16 +1683,14 @@ function loadSurfaceMaps() {
   });
   box.replaceChildren(...buttons);
   function pick(i) {
-    const url = FAX + tabs[i].file + ".gif";
-    img.src = url + stamp;
-    link.href = url;
-    note.textContent = tabs[i].note;
+    img.src = link.href = tabs[i].url;
+    note.textContent = tabs[i].time;
     note.className = "meta";
     img.alt = "Alaska surface map: " + tabs[i].label;
     buttons.forEach((b, j) => b.setAttribute("aria-pressed", i === j));   // highlights the chosen tab
   }
-  img.onerror = () => { note.textContent = "Couldn't load this map from NOAA."; note.className = "warn"; };
-  pick(3);                                        // open on the newest analysis
+  img.onerror = () => { note.textContent = "Couldn't load this map."; note.className = "warn"; };
+  pick(analyses.length ? analyses.length - 1 : 3);   // open on the newest analysis
 }
 
 // --- Upper-air maps (University of Washington) ---
