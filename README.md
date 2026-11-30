@@ -37,7 +37,9 @@ browser each time the page opens:
   flow is blocked anywhere from Kamchatka to western Canada right now (newest GFS analysis)
   and when each block was first seen (copied by the job below), plus a picture guide to blocking patterns.
 - Surface maps: NOAA's North Pacific analysis and NWS Anchorage's Alaska analyses and
-  forecasts, each with its time (Alaska time) above it, from the copy described below.
+  forecasts, live from NOAA. Each map prints its time in Zulu; the line above it says how
+  to convert, e.g. "Alaska time (AKST) = Zulu − 9 hours" (AKDT and 8 hours in summer,
+  picked automatically).
 - Webcams from CNFAIC and the [Alaska DOT&PF road weather site](https://roadweather.alaska.gov),
   each with a picture loop (CNFAIC: last 6 hours; DOT: last 12 hours, one picture per hour).
   Tap a DOT picture to step through every camera view at that site. Alyeska Resort's
@@ -83,8 +85,8 @@ can read them, so a free GitHub Actions job
   Center) and NWS Anchorage's Alaska analyses and forecasts
   ([scripts/fetch-maps.mjs](scripts/fetch-maps.mjs)). NOAA keeps these at fixed addresses
   and doesn't let other web pages see when each was made, so the job copies them and works
-  out each map's time from when NOAA posted it. The page shows the copies with that time
-  above each map, so a new map appears up to about an hour after NOAA posts it.
+  out each map's time from when NOAA posted it. **Not used by the page anymore** (since
+  Nov 29, 2026 the page shows NOAA's maps live with just the Zulu conversion).
 
 Apart from the webcam pictures and maps, the job only commits when something changed, as
 "github-actions[bot]", straight to `main`.
