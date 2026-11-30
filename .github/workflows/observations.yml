@@ -12,6 +12,9 @@
 #      with the time each one is for         -> the "webcam-cache" branch
 #      (scripts/fetch-webcams.mjs and scripts/fetch-maps.mjs; that branch is
 #      replaced every run, so it never grows)
+#   4. a check of the newest GFS forecast for blocking patterns near Alaska
+#      (Tibaldi-Molteni index)                    -> data/blocking.json
+#      (scripts/fetch-blocking.py; GFS runs every 6 hours, so most runs skip it)
 # GitHub runs this for free on a public repository. It saves a new commit only
 # when something changed.
 #
@@ -48,6 +51,15 @@ jobs:
         continue-on-error: true
       - name: Download avalanche forecast history
         run: node scripts/fetch-history.mjs
+        continue-on-error: true
+      # The blocking check is in Python (it reads GFS's GRIB2 files with the pygrib library)
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check the GFS forecast for blocking patterns
+        run: |
+          pip install --quiet pygrib numpy
+          python scripts/fetch-blocking.py
         continue-on-error: true
       - name: Save them if they changed
         run: |
