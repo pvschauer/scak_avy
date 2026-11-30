@@ -1763,52 +1763,48 @@ async function loadSurfaceMaps() {
 }
 
 // --- Blocking check (above the upper-air maps) ---
-// The free GitHub job runs scripts/fetch-blocking.py every 30 minutes. It reads
-// the newest GFS forecast's 500 mb heights and runs the Tibaldi-Molteni (1990)
+// The free GitHub job runs scripts/fetch-blocking.py every 30 minutes. Each time
+// GFS posts a new ANALYSIS (its picture of the atmosphere right now, every 6
+// hours), the script reads the 500 mb heights and runs the Tibaldi-Molteni (1990)
 // blocking test (https://doi.org/10.3402/tellusa.v42i3.11882) at every degree of
-// longitude, for forecast days 0 to 7. The page just shows its answer:
-//   1. one sentence per region with a block, e.g. "Bering Sea: Dec 2 to Dec 5 (4 days)"
-//   2. a small chart: one row per forecast day, one column per degree of longitude
-//      from 150E (Kamchatka) to 120W (western Canada), orange where it's blocked
+// longitude. It remembers when each block was first seen. Not a forecast: Paul
+// asked (Nov 29, 2026) for what's happening now. The page just shows its answer:
+//   1. a sentence: which regions are blocked right now, and since when,
+//      e.g. "Blocked now: Bering Sea (first seen Sat, Nov 26, 3:00 PM; 3 days, persistent)"
+//   2. a one-row strip from 150E (Kamchatka) to 120W (western Canada), orange = blocked
 const BLOCKING_URL = "https://raw.githubusercontent.com/pvschauer/scak_avy/main/data/blocking.json";
-const BLOCK_W = 150, BLOCK_E = 240;               // chart edges, degrees east (240 = 120W)
+const BLOCK_W = 150, BLOCK_E = 240;               // strip edges, degrees east (240 = 120W)
 async function loadBlocking() {
   const box = document.getElementById("blocking");
   try {
     const r = await fetch(`${BLOCKING_URL}?t=${Date.now()}`);   // "?t=" = ask for a fresh copy
     if (!r.ok) throw new Error(r.status === 404 ? "no copy yet" : "GitHub answered " + r.status);
     const data = await r.json();
-    const day = iso => new Date(iso).toLocaleDateString("en-US", { timeZone: "America/Anchorage", month: "short", day: "numeric" });
-    box.replaceChildren(el("div", "sat-title", "Blocking patterns near Alaska (next 7 days)"));
+    box.replaceChildren(el("div", "sat-title", "Blocking near Alaska right now"));
 
-    // 1. The sentences. For each region, find the runs of back-to-back days it's blocked.
+    // 1. The sentence. "since" = the first analysis this block showed up in.
     const lines = [];
-    for (const reg of data.regions) {
-      let start = null;                            // first day of the run we're in (null = not in one)
-      data.days.forEach((d, i) => {
-        const on = d.regions.includes(reg.name);
-        if (on && start === null) start = i;
-        const last = i === data.days.length - 1;
-        if (start !== null && (!on || last)) {     // the run just ended: write it down
-          const end = on ? i : i - 1;
-          const n = end - start + 1;
-          const when = n === 1 ? day(data.days[start].valid) : `${day(data.days[start].valid)} to ${day(data.days[end].valid)}`;
-          // 3+ days in a row = "persistent" (my rule; the paper's index is day by day)
-          lines.push(`${reg.name}: ${when} (${n} day${n > 1 ? "s" : ""}${n >= 3 ? ", persistent" : ""})`);
-          start = null;
-        }
-      });
+    for (const reg of data.regions.filter(x => x.blocked)) {
+      const days = (Date.parse(data.run) - Date.parse(reg.since)) / DAY;   // how long so far
+      const howLong = days < 1 ? "under a day" : `${Math.floor(days)} day${days >= 2 ? "s" : ""}`;
+      // 3+ days = "persistent" (my rule; the paper's index is one map at a time)
+      lines.push(`${reg.name} (first seen ${fmtTime(reg.since)}; ${howLong}${days >= 3 ? ", persistent" : ""})`);
     }
+    const p = el("div");
     if (lines.length) {
-      box.appendChild(el("p", null, "Blocked flow in the GFS forecast:"));
-      const ul = el("ul");
+      p.appendChild(el("b", null, "Blocked now:"));
+      const ul = el("ul");                          // one line per blocked region
       lines.forEach(t => ul.appendChild(el("li", null, t)));
-      box.appendChild(ul);
+      p.appendChild(ul);
     } else {
-      box.appendChild(el("p", null, "No blocking near Alaska in the GFS forecast for the next 7 days."));
+      p.textContent = "No block near Alaska right now.";
+      // If a block ended recently, say when it was last seen (the newest one)
+      const ended = data.regions.filter(x => x.last_seen).sort((a, b) => Date.parse(b.last_seen) - Date.parse(a.last_seen))[0];
+      if (ended) p.append(` Last block: ${ended.name}, last seen ${fmtTime(ended.last_seen)}.`);
     }
+    box.appendChild(p);
 
-    // 2. The chart, drawn as SVG (shapes the browser draws, so it stays sharp)
+    // 2. The strip, drawn as SVG (shapes the browser draws, so it stays sharp)
     const NS = "http://www.w3.org/2000/svg";
     const svgEl = (tag, attrs, text) => {
       const n = document.createElementNS(NS, tag);
@@ -1816,39 +1812,33 @@ async function loadBlocking() {
       if (text !== undefined) n.textContent = text;
       return n;
     };
-    const cellW = 4, rowH = 14, left = 52, top = 26;      // sizes in drawing units
-    const cols = BLOCK_E - BLOCK_W;
-    const width = left + cols * cellW + 16, height = top + data.days.length * rowH + 16;
+    const cellW = 4, rowH = 16, left = 8, top = 26;       // sizes in drawing units
+    const width = left + (BLOCK_E - BLOCK_W) * cellW + 16, height = top + rowH + 14;
     const svg = svgEl("svg", { viewBox: `0 0 ${width} ${height}`, class: "block-chart", role: "img",
-      "aria-label": lines.length ? "Blocked: " + lines.join("; ") : "No blocking near Alaska" });
+      "aria-label": lines.length ? "Blocked now: " + lines.join("; ") : "No block near Alaska right now" });
     // Region names across the top, with dashed lines at their edges
     data.regions.forEach((reg, i) => {
       const x0 = left + (reg.west - BLOCK_W) * cellW, x1 = left + (reg.east - BLOCK_W) * cellW;
       const short = reg.name.split(" / ")[0];             // "Bering Sea", "Alaska", ...
       svg.appendChild(svgEl("text", { x: (x0 + x1) / 2, y: 10 + (i % 2) * 11, "text-anchor": "middle" }, short));
-      svg.appendChild(svgEl("line", { x1: x0, x2: x0, y1: top - 4, y2: height - 14, class: "edge" }));
+      svg.appendChild(svgEl("line", { x1: x0, x2: x0, y1: top - 4, y2: height - 12, class: "edge" }));
     });
-    // One row per forecast day; each degree of longitude is a little box
-    data.days.forEach((d, row) => {
-      const y = top + row * rowH;
-      svg.appendChild(svgEl("text", { x: left - 4, y: y + 10, "text-anchor": "end" }, day(d.valid)));
-      for (let lon = BLOCK_W; lon < BLOCK_E; lon++) {
-        svg.appendChild(svgEl("rect", { x: left + (lon - BLOCK_W) * cellW, y, width: cellW, height: rowH - 3,
-          class: d.blocked[lon] === "1" ? "on" : "off" }));
-      }
-    });
+    // Each degree of longitude is a little box
+    for (let lon = BLOCK_W; lon < BLOCK_E; lon++) {
+      svg.appendChild(svgEl("rect", { x: left + (lon - BLOCK_W) * cellW, y: top, width: cellW, height: rowH,
+        class: data.blocked[lon] === "1" ? "on" : "off" }));
+    }
     // Longitude labels along the bottom (180 = the date line)
     [[150, "150E"], [180, "180"], [210, "150W"], [240, "120W"]].forEach(([lon, t]) =>
-      svg.appendChild(svgEl("text", { x: left + (lon - BLOCK_W) * cellW, y: height - 3, "text-anchor": "middle" }, t)));
+      svg.appendChild(svgEl("text", { x: left + (lon - BLOCK_W) * cellW, y: height - 1, "text-anchor": lon === 150 ? "start" : "middle" }, t)));
     box.appendChild(svg);
 
-    // Each row is one moment a day (00Z = 3 PM Alaska time the day before, in winter)
-    const hourAk = new Date(data.days[0].valid).toLocaleTimeString("en-US", { timeZone: "America/Anchorage", hour: "numeric" });
     box.appendChild(el("div", "meta",
-      `Orange = blocked at 500 mb. Each row = ${hourAk} Alaska time that day. GFS run of ${fmtTime(data.run)}. ` +
-      "Test: Tibaldi-Molteni index (heights rising toward the pole between 40N and 60N), " +
-      "blocked stretch at least 10 degrees wide. It only knows longitude, so \"Alaska\" includes the Gulf. " +
-      "A model forecast, not a promise: past about 5 days the GFS often misses blocks or ends them too soon."));
+      `Orange = blocked at 500 mb in the GFS analysis for ${fmtTime(data.run)} (a new one every 6 hours). ` +
+      "\"First seen\" = the first analysis with this block since the check started on Nov 29, 2026; one analysis without it ends it. " +
+      "Test: Tibaldi-Molteni index (heights rising toward the pole between 40N and 60N), blocked stretch at least 10 degrees wide. " +
+      "It only knows longitude, so \"Alaska\" includes the Gulf, and it can miss blocks at Alaska's latitude: " +
+      "check the 500 mb map below with the guide."));
     const src = el("div", "meta");
     src.append(extLink("Tibaldi & Molteni 1990 →", "https://doi.org/10.3402/tellusa.v42i3.11882"), " ",
                extLink("GFS data (NOAA on AWS) →", "https://registry.opendata.aws/noaa-gfs-bdp-pds/"));

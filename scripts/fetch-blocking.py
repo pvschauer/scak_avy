@@ -1,7 +1,17 @@
 # fetch-blocking.py
 # ---------------------------------------------------------------------------
-# Looks for BLOCKING PATTERNS near Alaska in the newest GFS forecast, and saves
-# a small summary to data/blocking.json for the dashboard's upper-air section.
+# Checks whether there is a BLOCKING PATTERN near Alaska RIGHT NOW, in the newest
+# GFS analysis, and REMEMBERS when each block was first seen, so the dashboard can
+# say e.g. "Blocked now: Bering Sea (first seen Nov 26, 3 PM)". Saves a small file,
+# data/blocking.json, for the dashboard's upper-air section. (Not a forecast: Paul
+# asked, Nov 29, 2026, for what's happening now, tracked from when it started.)
+#
+# How "first seen" works: every new analysis (every 6 hours), for each region:
+#   blocked now, and was blocked in the last saved analysis -> keep the old "since" time
+#   blocked now, but wasn't before                          -> "since" = this analysis
+#   not blocked now                                          -> clear it, and save when
+#                                                               the block was last seen
+# So one 6-hour analysis without a block counts as the block ending.
 #
 # What a "block" is: a big high-pressure ridge (or a high/low pair) that sits in
 # place for days and splits or detours the jet stream, so storms go around it
@@ -26,20 +36,24 @@
 # Two extra rules that are MY choices, not from the paper (to keep one wiggle in
 # the contours from being called a block):
 #   - the blocked longitudes must form one unbroken stretch at least 10 degrees wide
-#   - the page says "persistent" only when it lasts 3 or more forecast days in a row
+#   - the page says "persistent" only when it has lasted 3 days or more
+#
+# "Right now" = the GFS ANALYSIS: the model's best picture of the current
+# atmosphere, built from weather balloons, satellites, aircraft and stations at
+# the start of each run (forecast hour 0), every 6 hours.
 #
 # Where the numbers come from: NOAA's GFS model, free on Amazon's open-data copy
 # (NOAA Open Data Dissemination): https://registry.opendata.aws/noaa-gfs-bdp-pds/
 # Each GFS file holds hundreds of fields. A small ".idx" file next to it says
 # where each field starts in bytes, so this downloads ONLY the 500 mb height
-# (about 50 KB per day) instead of the whole 40 MB file.
+# (about 50 KB) instead of the whole 40 MB file.
 #
 # Why Python and not JavaScript like the other scripts: GFS files are in GRIB2,
 # a packed weather-data format. Python has a well-tested free library for it
 # (pygrib, https://github.com/jswhit/pygrib); JavaScript doesn't.
 #
 # GitHub runs this every 30 minutes with the other copy jobs
-# (.github/workflows/observations.yml). GFS only makes a new run every 6 hours,
+# (.github/workflows/observations.yml). GFS only makes a new analysis every 6 hours,
 # so most of the time it sees the run is already saved and stops right away.
 #
 # Run it yourself:   pip install pygrib numpy
@@ -57,8 +71,6 @@ import pygrib                                # reads GRIB2 weather files
 
 OUT = "data/blocking.json"
 BUCKET = "https://noaa-gfs-bdp-pds.s3.amazonaws.com"
-DAYS = 7                                     # forecast days 0 (now) to 7. Past ~a week the
-                                             # GFS is poor at blocks (see the notes below)
 MIN_WIDTH = 10                               # blocked stretch must be >= 10 degrees of longitude
 DELTAS = (-4, 0, 4)                          # the paper's latitude nudges
 GHGN_LIMIT = -10.0                           # meters per degree of latitude
@@ -92,18 +104,18 @@ def run_folder(run):
 
 
 def newest_complete_run():
-    """GFS runs at 00, 06, 12 and 18 UTC and takes ~4 hours to finish. Starting from
-    now and going back 6 hours at a time, find the newest run whose day-7 file is
-    already posted (so every day we need is there)."""
+    """GFS runs at 00, 06, 12 and 18 UTC; its analysis file (hour 0) is posted about
+    3.5 hours later. Starting from now and going back 6 hours at a time, find the
+    newest run whose analysis is already posted."""
     now = datetime.now(timezone.utc)
     t = now.replace(minute=0, second=0, microsecond=0, hour=now.hour - now.hour % 6)
     for _ in range(8):                         # look back up to 2 days
         try:
-            get(f"{run_folder(t)}/gfs.t{t:%H}z.pgrb2.1p00.f{DAYS*24:03d}.idx")
+            get(f"{run_folder(t)}/gfs.t{t:%H}z.pgrb2.1p00.f000.idx")
             return t
         except Exception:
             t -= timedelta(hours=6)
-    raise RuntimeError("Couldn't find a finished GFS run in the last 2 days")
+    raise RuntimeError("Couldn't find a GFS analysis in the last 2 days")
 
 
 def height_500(run, fhr):
@@ -173,43 +185,47 @@ def main():
     run = newest_complete_run()
     run_iso = run.strftime("%Y-%m-%dT%H:%MZ")
 
-    # Already saved this run? Then there's nothing to do.
+    # Read what was saved last time (the "memory" of when blocks started).
+    old = {}
     if os.path.exists(OUT):
         try:
             with open(OUT) as f:
-                if json.load(f).get("run") == run_iso:
-                    print("GFS run", run_iso, "already saved.")
-                    return
+                old = json.load(f)
         except Exception:
-            pass                               # a broken old file just gets replaced
+            old = {}                           # a broken old file just starts fresh
+    if old.get("run") == run_iso:
+        print("GFS analysis", run_iso, "already checked.")
+        return
+    old_regions = {r["name"]: r for r in old.get("regions", [])}
 
-    days = []
-    for day in range(DAYS + 1):
-        fhr = day * 24
-        z = height_500(run, fhr)
-        raw = blocked_longitudes(z)
-        kept = wide_enough(raw)
-        valid = run + timedelta(hours=fhr)
-        # Which regions have a blocked stretch in them today (at least 5 of their
-        # longitudes inside a wide-enough stretch)
-        regions = [name for name, w, e in REGIONS if kept[w:e].sum() >= 5]
-        days.append({
-            "day": day,
-            "valid": valid.strftime("%Y-%m-%dT%H:%MZ"),
-            # One character per degree east, 0 to 359: "1" = blocked (in a wide-enough
-            # stretch), "0" = not. Short to store, easy for the page to draw.
-            "blocked": "".join("1" if b else "0" for b in kept),
-            "regions": regions,
-        })
-        print(f"day {day} ({valid:%b %d}): {', '.join(regions) or 'no block near Alaska'}")
+    z = height_500(run, 0)                     # hour 0 = the analysis (right now)
+    kept = wide_enough(blocked_longitudes(z))
+
+    regions = []
+    for name, w, e in REGIONS:
+        before = old_regions.get(name, {})
+        # Blocked if at least 5 of the region's longitudes are inside a wide-enough stretch
+        blocked = bool(kept[w:e].sum() >= 5)
+        if blocked:
+            # Still going? keep its start time. New? it starts with this analysis.
+            since = before.get("since") or run_iso
+            last_seen = run_iso
+        else:
+            since = None
+            last_seen = before.get("last_seen")   # when it was last blocked (or None)
+        regions.append({"name": name, "west": w, "east": e, "blocked": blocked,
+                        "since": since, "last_seen": last_seen})
+        print(f"{name}: " + (f"BLOCKED, first seen {since}" if blocked else "not blocked"))
 
     out = {
-        "run": run_iso,
+        "run": run_iso,                        # the analysis time checked
         "made": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%MZ"),
-        "method": "Tibaldi-Molteni (1990) index on GFS 1-degree 500 mb heights; "
+        "method": "Tibaldi-Molteni (1990) index on the GFS 1-degree 500 mb analysis (hour 0); "
                   f"blocked stretch >= {MIN_WIDTH} deg longitude",
-        "regions": [{"name": n, "west": w, "east": e} for n, w, e in REGIONS],
-        "days": days,
+        # One character per degree east, 0 to 359: "1" = blocked (in a wide-enough
+        # stretch), "0" = not. Short to store, easy for the page to draw.
+        "blocked": "".join("1" if b else "0" for b in kept),
+        "regions": regions,
     }
     os.makedirs("data", exist_ok=True)
     with open(OUT, "w") as f:
