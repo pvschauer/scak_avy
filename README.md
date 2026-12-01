@@ -32,6 +32,10 @@ browser each time the page opens:
   charts (like the SNOTEL charts), plus a wind rose per station (past 24 hours or 7 days).
   Pointing at one chart shows the readings at that time on all of the zone's station charts
   (the SNOTEL charts do the same among themselves).
+  Drag across a chart to zoom in on that stretch of the week (all of the zone's station charts
+  zoom together; the SNOTEL charts zoom together on their own). Once zoomed, drag sideways to
+  slide back and forth. "⌂ Home (week)" above the charts, or a double-click, goes back to the
+  whole week. On a phone, sideways finger drags zoom and slide, and up/down still scrolls the page.
   Most stations come from NWS. Peak 3 (CNFAIC) and Alyeska's Summit, Max's and Mid stations
   aren't in the NWS feed, so they come from the copy described below. Glen Alps is hidden
   until you tick its box above the Front Range table.

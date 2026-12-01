@@ -353,6 +353,14 @@
   .chart-title { font-size: 0.85rem; font-weight: 600; }
   .plot { position: relative; }                    /* so the tooltip can be placed inside it */
   .plot svg { display: block; touch-action: pan-y; } /* a finger moving up/down still scrolls the page */
+  /* Zooming the station and SNOTEL graphs: a crosshair to drag across, a hand once
+     zoomed in (grab and slide), the shaded stretch while dragging, and the Home bar */
+  .chart .plot { touch-action: pan-y; cursor: crosshair; user-select: none; -webkit-user-select: none; }
+  .chart .plot.zoomed { cursor: grab; }
+  .chart .plot.dragging { cursor: grabbing; }
+  .zoom-sel { position: absolute; pointer-events: none; background: rgba(31, 95, 168, 0.15);
+              border-left: 1px solid var(--link); border-right: 1px solid var(--link); }
+  .zoom-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin: 8px 0 0; }
   .plot text { font-size: 11px; fill: var(--muted); }
   .plot text.end { fill: var(--text); }
   .plot .grid { stroke: var(--line); stroke-width: 1; }
@@ -3105,6 +3113,9 @@ function buildStationDetail(results) {
   if (ok.length === 0) return { box, draw: () => {} };
   const view = { roseHours: 24 };                 // how far back the wind roses look
   view.sync = new Map();                          // this zone's station charts point at the same time together
+  // The zone's station graphs zoom and slide together (the week is filled in when drawn)
+  view.chartDraws = [];                           // one "draw again" function per graph
+  view.zoom = makeZoom(0, 0, () => view.chartDraws.forEach(d => d()));
   view.setRoseHours = h => { view.roseHours = h; draw(); };
   function draw() { drawStationGraphs(box, ok, view); }
   return { box, draw };
@@ -3116,6 +3127,8 @@ function drawStationGraphs(body, stations, view) {
   body.replaceChildren();
   view.sync.clear();                              // the charts are drawn fresh below, and each rejoins the group
   const t1 = akClock(Date.now()), t0 = t1 - STATION_DAYS * DAY;
+  view.zoom.full = [t0, t1];                      // the week, for the zoom's Home button
+  view.chartDraws = [];
   // One station's readings of one measurement, oldest first, in Alaska clock time.
   // "keep" is an optional extra test a reading has to pass.
   const pts = (obs, key, keep = () => true) => obs
@@ -3129,6 +3142,7 @@ function drawStationGraphs(body, stations, view) {
   const charts = el("div"), roseCol = el("div", "rose-col");
   layout.append(charts, roseCol);
   body.appendChild(layout);
+  charts.appendChild(zoomBar(view.zoom));         // Home button + what's showing, above the graphs
   const addChart = (title, series, opts) => {
     const wrap = el("div", "chart");
     wrap.appendChild(el("div", "chart-title", title));
@@ -3136,7 +3150,10 @@ function drawStationGraphs(body, stations, view) {
     const plot = el("div", "plot");
     wrap.appendChild(plot);
     charts.appendChild(wrap);
-    drawLineChart(plot, series, { title, t0, t1, sync: view.sync, ...opts });   // "...opts" adds the extra settings
+    // "...opts" adds the extra settings. The graph is kept as a function so zooming can draw it again.
+    const draw = () => drawLineChart(plot, series, { title, t0, t1, sync: view.sync, zoom: view.zoom, ...opts });
+    view.chartDraws.push(draw);
+    draw();
   };
 
   addChart("Air temperature (°F)", seriesFor("temp"),
@@ -3459,6 +3476,9 @@ const fmtVal = (v, unit, dp = 0) => unit === "dir" ? toCompass(v)
 // never text from the internet, so it is safe to build it as text.
 function drawLineChart(box, series, opts) {
   const W = box.clientWidth || 300, H = opts.height || 150;   // size in screen pixels
+  // The time range shown: the whole week, or the part you zoomed in to (see makeZoom)
+  const zoom = opts.zoom;
+  const [t0, t1] = zoom ? zoom.get() : [opts.t0, opts.t1];
   const m = { l: 30, r: 44, t: 8, b: 18 };        // margins: room for the labels
   const values = series.flatMap(s => s.pts.map(p => p.v));
   if (values.length === 0) {
@@ -3485,7 +3505,7 @@ function drawLineChart(box, series, opts) {
 
   // Scale functions: a time or a value -> a pixel position (like a linear
   // multiplier and offset in CRBasic, worked out from the chart size).
-  const x = t => m.l + (t - opts.t0) / (opts.t1 - opts.t0) * (W - m.l - m.r);
+  const x = t => m.l + (t - t0) / (t1 - t0) * (W - m.l - m.r);
   const y = v => m.t + (yMax - v) / (yMax - yMin) * (H - m.t - m.b);
   const r1 = n => n.toFixed(1);                   // round pixel positions to 0.1
 
@@ -3495,12 +3515,28 @@ function drawLineChart(box, series, opts) {
     svg += `<line class="grid" x1="${m.l}" x2="${W - m.r}" y1="${r1(y(v))}" y2="${r1(y(v))}"/>` +
            `<text x="${m.l - 4}" y="${r1(y(v) + 3.5)}" text-anchor="end">${tickText(v)}</text>`;
   }
-  // A faint line at each midnight, and the day name centered under each day
-  for (let d = Math.floor(opts.t0 / DAY) * DAY; d < opts.t1; d += DAY) {
-    const a = Math.max(d, opts.t0), b = Math.min(d + DAY, opts.t1);
-    if (d > opts.t0) svg += `<line class="grid" x1="${r1(x(d))}" x2="${r1(x(d))}" y1="${m.t}" y2="${H - m.b}"/>`;
-    if (x(b) - x(a) > 24) {                       // skip a sliver of a day too narrow for a name
-      svg += `<text x="${r1((x(a) + x(b)) / 2)}" y="${H - 4}" text-anchor="middle">${DAY_NAMES[new Date(d).getUTCDay()]}</text>`;
+  // Along the bottom. Zoomed in to a day or two, there's room for the hours: a
+  // faint line every 1, 2, 3, 6 or 12 hours (whichever leaves at least 48 pixels
+  // between labels), labeled "6 AM", "3 PM"..., with the day name at midnight.
+  // Otherwise: a faint line at each midnight, and the day name centered under each day.
+  const pxPerHour = (W - m.l - m.r) / ((t1 - t0) / HOUR);
+  const step = [1, 2, 3, 6, 12].find(h => h * pxPerHour >= 48);
+  if (step && t1 - t0 <= 3 * DAY) {
+    for (let t = Math.ceil(t0 / (step * HOUR)) * step * HOUR; t <= t1; t += step * HOUR) {
+      const d = new Date(t), h = d.getUTCHours();          // (chart times are Alaska clock time)
+      const text = h === 0 ? DAY_NAMES[d.getUTCDay()] : `${h % 12 || 12} ${h < 12 ? "AM" : "PM"}`;
+      svg += `<line class="grid" x1="${r1(x(t))}" x2="${r1(x(t))}" y1="${m.t}" y2="${H - m.b}"/>`;
+      if (x(t) > m.l + 12 && x(t) < W - m.r - 12) {          // no label squeezed against an edge
+        svg += `<text x="${r1(x(t))}" y="${H - 4}" text-anchor="middle"${h === 0 ? ' class="end"' : ""}>${text}</text>`;
+      }
+    }
+  } else {
+    for (let d = Math.floor(t0 / DAY) * DAY; d < t1; d += DAY) {
+      const a = Math.max(d, t0), b = Math.min(d + DAY, t1);
+      if (d > t0) svg += `<line class="grid" x1="${r1(x(d))}" x2="${r1(x(d))}" y1="${m.t}" y2="${H - m.b}"/>`;
+      if (x(b) - x(a) > 24) {                     // skip a sliver of a day too narrow for a name
+        svg += `<text x="${r1((x(a) + x(b)) / 2)}" y="${H - 4}" text-anchor="middle">${DAY_NAMES[new Date(d).getUTCDay()]}</text>`;
+      }
     }
   }
   // Reference line, e.g. freezing
@@ -3512,23 +3548,35 @@ function drawLineChart(box, series, opts) {
   // (start a new "M") when more than 3 hours are missing, so gaps show as gaps.
   // With opts.dots, each reading is a small dot instead (wind direction jumps
   // between N and 359°, so a line would zigzag across the whole chart).
+  // Zoomed in, only the readings in view (plus a few hours each side, so the lines
+  // run to the edges) are drawn, and a "clip path" trims anything past the edges.
+  const clipId = "clip" + (++clipCount);          // each chart needs its own name for it
+  svg += `<clipPath id="${clipId}"><rect x="${m.l}" y="0" width="${W - m.l - m.r}" height="${H}"/></clipPath>` +
+         `<g clip-path="url(#${clipId})">`;
+  const inView = p => p.t >= t0 - 3 * HOUR && p.t <= t1 + 3 * HOUR;
   for (const s of series) {
     if (opts.dots) {
-      for (const p of s.pts) svg += `<circle class="pt ${s.cls}" r="2.5" cx="${r1(x(p.t))}" cy="${r1(y(p.v))}"/>`;
+      for (const p of s.pts.filter(inView)) svg += `<circle class="pt ${s.cls}" r="2.5" cx="${r1(x(p.t))}" cy="${r1(y(p.v))}"/>`;
       continue;                                   // "continue" = skip to the next series
     }
     let d = "", prev = null;
-    for (const p of s.pts) {
+    for (const p of s.pts.filter(inView)) {
       d += (prev && p.t - prev.t <= 3 * HOUR ? "L" : "M") + r1(x(p.t)) + "," + r1(y(p.v));
       prev = p;
     }
     svg += `<path class="line ${s.cls}" d="${d}"/>`;
   }
+  svg += `</g>`;
   // Latest value at the right end of each line. If two labels would overlap,
   // push them apart so both can be read. A line that stopped more than 6 hours
   // before the end of the chart gets no label, so an old value isn't read as current.
+  // Zoomed in to an earlier part of the week, the lines run past the right edge, so
+  // there are no labels then either.
   // A series can say how its label reads (endText), e.g. "35 gust".
-  const ends = series.filter(s => s.pts.length && opts.t1 - s.pts[s.pts.length - 1].t <= 6 * HOUR).map(s => {
+  const ends = series.filter(s => {
+    const last = s.pts.length ? s.pts[s.pts.length - 1].t : -Infinity;
+    return t1 - last <= 6 * HOUR && last <= t1 + 60 * 1000;     // (60 * 1000 ms = 1 minute)
+  }).map(s => {
     const p = s.pts[s.pts.length - 1];
     return { x: x(p.t), y: y(p.v), text: s.endText ? s.endText(p.v) : fmtVal(p.v, opts.unit, opts.decimals) };
   });
@@ -3596,16 +3644,133 @@ function drawLineChart(box, series, opts) {
   // a station was switched off) is dropped from the group (.isConnected = still on the page).
   const show = ev => {
     const px = ev.clientX - svgEl.getBoundingClientRect().left;       // pointer x inside the chart
-    const t = opts.t0 + (px - m.l) / (W - m.l - m.r) * (opts.t1 - opts.t0);
+    const t = t0 + (px - m.l) / (W - m.l - m.r) * (t1 - t0);
     if (!sync) { showAt(t); return; }
     sync.forEach((chart, b) => b.isConnected ? chart.showAt(t) : sync.delete(b));
   };
   const hideAll = () => sync ? sync.forEach(chart => chart.hide()) : hide();
-  svgEl.addEventListener("pointermove", show);    // mouse moving, or a finger dragging sideways
-  svgEl.addEventListener("pointerdown", show);    // a tap
-  // A mouse leaving hides it. On a phone it stays until you tap somewhere else.
-  svgEl.addEventListener("pointerleave", ev => { if (ev.pointerType === "mouse") hideAll(); });
+
+  // ---- Pointing, tapping, zooming and sliding (zoom: Paul, Dec 1, 2026) ----
+  // Pointing (mouse) or tapping (finger) shows the values, as before.
+  // With a zoom group (opts.zoom):
+  //   at the week view, DRAG across a chart: the stretch you drag over is shaded,
+  //     and letting go zooms every chart in the group in to it;
+  //   zoomed in, DRAG sideways: all the charts slide back and forth in time;
+  //   double-click (or the Home button above the charts): back to the week.
+  // The handlers are set as properties of the box (box.onpointerdown = ...), not
+  // added with addEventListener, so drawing the chart again replaces them instead
+  // of adding a second copy. The box itself stays on the page when the chart is
+  // redrawn, so a drag that is going on (box.drag) carries on through the redraws.
+  // A finger moving up or down still scrolls the page ("touch-action: pan-y" in
+  // the style section); only sideways drags reach the chart.
+  box.classList.toggle("zoomed", !!(zoom && zoom.range));
+  const timeAt = clientX => t0 + (clientX - svgEl.getBoundingClientRect().left - m.l) / (W - m.l - m.r) * (t1 - t0);
+  // The shaded stretch while you drag across the chart, from pixel a to pixel b
+  const shade = (a, b) => {
+    let sel = box.querySelector(".zoom-sel");
+    if (!sel) { sel = el("div", "zoom-sel"); box.appendChild(sel); }
+    const left = box.getBoundingClientRect().left;
+    const clamp = px => Math.min(Math.max(px - left, m.l), W - m.r);   // keep it inside the plot
+    const l = clamp(Math.min(a, b)), r = clamp(Math.max(a, b));
+    Object.assign(sel.style, { left: l + "px", width: (r - l) + "px", top: m.t + "px", height: (H - m.t - m.b) + "px" });
+  };
+  const endDrag = () => {
+    box.drag = null;
+    box.classList.remove("dragging");
+    const sel = box.querySelector(".zoom-sel");
+    if (sel) sel.remove();
+  };
+  box.onpointerdown = ev => {
+    if (ev.button > 0) return;                    // left mouse button or a finger only
+    show(ev);                                     // a tap shows the values
+    if (!zoom) return;
+    box.drag = { id: ev.pointerId, x0: ev.clientX, range: zoom.get(), mode: zoom.range ? "slide" : "select" };
+    box.setPointerCapture(ev.pointerId);          // keep getting the moves even off the chart
+  };
+  box.onpointermove = ev => {
+    const d = box.drag;
+    if (!d || d.id !== ev.pointerId) { show(ev); return; }   // just pointing (mouse)
+    const dx = ev.clientX - d.x0;
+    if (d.mode === "select") {
+      show(ev);                                   // the values follow the pointer
+      if (Math.abs(dx) > 4) shade(d.x0, ev.clientX);
+    } else if (Math.abs(dx) > 4 || box.classList.contains("dragging")) {
+      // Slide: move the time range the opposite way to the drag (drag right = earlier)
+      hideAll();
+      box.classList.add("dragging");
+      const dt = -dx / (W - m.l - m.r) * (d.range[1] - d.range[0]);
+      zoom.set(d.range[0] + dt, d.range[1] + dt);
+    }
+  };
+  box.onpointerup = ev => {
+    const d = box.drag;
+    if (!d || d.id !== ev.pointerId) return;
+    endDrag();
+    if (d.mode === "select" && Math.abs(ev.clientX - d.x0) >= 8) {   // a real drag, not a tap
+      const a = timeAt(d.x0), b = timeAt(ev.clientX);
+      hideAll();
+      zoom.set(Math.min(a, b), Math.max(a, b));
+    }
+  };
+  box.onpointercancel = endDrag;                  // e.g. the page started scrolling instead
+  // A mouse leaving hides the values. On a phone they stay until you tap somewhere else.
+  box.onpointerleave = ev => { if (ev.pointerType === "mouse" && !box.drag) hideAll(); };
+  box.ondblclick = () => { if (zoom) zoom.home(); };
   box.hideTip = hide;
+}
+
+// Each chart's clip path needs a name no other chart on the page uses; this counts up.
+let clipCount = 0;
+
+// A "zoom group": the time range shared by a set of charts (one zone's station
+// graphs, or its SNOTEL graphs), so zooming or sliding one moves them all.
+//   t0, t1 = the whole range (the week)
+//   redraw = draws every chart in the group again
+// zoom.get() gives the range to show; zoom.set(a, b) zooms to a..b (kept inside the
+// week, and at least 2 hours wide); zoom.home() goes back to the week.
+// A bar with the Home button and what's showing goes above the charts (zoomBar).
+function makeZoom(t0, t1, redraw) {
+  const zoom = { full: [t0, t1], range: null, redraw, frame: 0, bars: [] };
+  zoom.get = () => zoom.range || zoom.full;
+  const update = () => {
+    // Draw at most once per screen refresh ("requestAnimationFrame"), so sliding stays smooth
+    if (zoom.frame) return;
+    zoom.frame = requestAnimationFrame(() => {
+      zoom.frame = 0;
+      zoom.redraw();
+      zoom.bars = zoom.bars.filter(b => b.isConnected);       // forget bars no longer on the page
+      zoom.bars.forEach(b => b.update());
+    });
+  };
+  zoom.set = (a, b) => {
+    const [f0, f1] = zoom.full;
+    const span = Math.min(Math.max(b - a, 2 * HOUR), f1 - f0);
+    a = Math.min(Math.max(a, f0), f1 - span);    // slide it back inside the week if needed
+    zoom.range = span >= f1 - f0 ? null : [a, a + span];
+    update();
+  };
+  zoom.home = () => { zoom.range = null; update(); };
+  return zoom;
+}
+
+// The bar above a zoom group's charts: a Home button (back to the week) and a line
+// saying what to do, or which stretch of time is showing.
+function zoomBar(zoom) {
+  const bar = el("div", "zoom-bar");
+  const home = el("button", null, "⌂ Home (week)");
+  home.type = "button";
+  home.onclick = () => zoom.home();
+  const text = el("span", "meta");
+  bar.append(home, text);
+  bar.update = () => {
+    home.disabled = !zoom.range;
+    text.textContent = zoom.range
+      ? `Showing ${snoTime(zoom.range[0])} to ${snoTime(zoom.range[1])}. Drag a graph sideways to slide back and forth.`
+      : "Drag across a graph to zoom in on part of the week.";
+  };
+  bar.update();
+  zoom.bars.push(bar);
+  return bar;
 }
 
 // Tapping outside any chart hides the tooltips (needed on phones).
@@ -3640,6 +3805,8 @@ function buildSnotelSection(zone, snotel, box) {
   // apart from the station charts: SNOTEL keeps Alaska standard time all year, so
   // in summer its times are an hour off from the station charts' clock time.
   const sync = new Map();
+  // They zoom and slide together too, separately from the station graphs
+  const zoom = makeZoom(snotel.start, snotel.end, () => draws.forEach(draw => draw()));
 
   // Build the lines and charts for the sites that are switched on.
   // Runs now, and again whenever a box is ticked.
@@ -3698,6 +3865,7 @@ function buildSnotelSection(zone, snotel, box) {
         note: noSwe.length ? `No SWE readings from ${noSwe.join(" or ")} (no snow pillow there).` : "" },
       { title: "Air temperature (°F)", code: "TOBS", unit: "°F", minSpan: 20, ref: 32, refLabel: "freezing" },
     ];
+    parts.push(zoomBar(zoom));                    // Home button + what's showing, above the graphs
     for (const c of charts) {
       if (c.skip) continue;
       const wrap = el("div", "chart");
@@ -3706,7 +3874,7 @@ function buildSnotelSection(zone, snotel, box) {
       wrap.appendChild(plot);
       if (c.note) wrap.appendChild(el("div", "meta", c.note));
       parts.push(wrap);
-      draws.push(() => drawLineChart(plot, seriesFor(c.code), { ...c, t0: snotel.start, t1: snotel.end, sync }));
+      draws.push(() => drawLineChart(plot, seriesFor(c.code), { ...c, t0: snotel.start, t1: snotel.end, sync, zoom }));
     }
     box.replaceChildren(...parts);
     draws.forEach(draw => draw());                // draw now that the charts are on the page and know their width
