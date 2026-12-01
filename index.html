@@ -249,12 +249,6 @@
      ":has()" = "a layout that has no open discussion panel in it". */
   .disc-layout:not(:has(.disc-main > .panel:not(.folded))) { grid-template-columns: minmax(0, 1fr); }
   .disc-layout:not(:has(.disc-main > .panel:not(.folded))) .terms-panel { display: none; }
-  /* A term in the discussion text: looks like the text, with a dotted underline */
-  button.term {
-    font: inherit; color: inherit; background: none; border: 0; padding: 0; border-radius: 0;
-    cursor: help; text-decoration: underline dotted var(--muted); text-underline-offset: 3px;
-  }
-  button.term:hover, button.term.active { color: var(--link); text-decoration-color: var(--link); }
   .term-card { border: 1px solid var(--line); border-left: 4px solid var(--link); border-radius: 8px;
                padding: 8px 32px 8px 10px; margin: 8px 0 10px; position: relative; background: var(--card); }
   .term-card p { margin: 4px 0; }
@@ -266,13 +260,10 @@
   .term-result { margin: 0 0 12px; font-size: 0.9rem; }
   .term-result p { margin: 2px 0; }
   .term-src { font-size: 0.8rem; }
-  /* Phone or narrow window: the panel goes below the discussions, and a tapped
-     term's meaning pops up at the bottom of the screen instead */
+  /* Phone or narrow window: the panel goes below the discussions */
   @media (max-width: 900px) {
     .disc-layout { grid-template-columns: minmax(0, 1fr); }
     .terms-panel { position: static; max-height: none; overflow: visible; }
-    .term-card { position: fixed; left: 8px; right: 8px; bottom: 8px; z-index: 30; margin: 0;
-                 max-height: 45vh; overflow-y: auto; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35); }
   }
 
   /* Images: fill the panel width but never get bigger than their real size */
@@ -477,11 +468,11 @@
         <div class="panel" id="afd-panel" data-fold="afd"><h3>NWS Forecast Discussion (Southcentral)</h3><div class="meta">Loading…</div></div>
       </div>
 
-      <!-- Weather terms: tap a dotted-underlined word in the discussions, or search.
+      <!-- Weather terms: search, or tap a term from today's discussions.
            Filled in by renderTermList() and showTerm(). -->
       <aside class="panel terms-panel" aria-label="Weather terms">
         <h3>Weather terms</h3>
-        <div class="meta">Tap a dotted-underlined word in the discussions to see what it means, or search.</div>
+        <div class="meta">Search, or tap a term from today's discussions to see what it means.</div>
         <div class="term-card" id="term-card" role="status" hidden></div>
         <input type="search" id="term-search" class="term-search" placeholder="Search, e.g. occluded front"
                aria-label="Search weather terms" autocomplete="off">
@@ -1487,8 +1478,10 @@ function splitAfd(text) {
 // =====================================================================
 // WEATHER TERMS: the panel to the right of the two forecast discussions
 // (Paul, Nov 30, 2026: "I didn't know what an occluded front was so I opened
-// another tab"). Words from this list are dotted-underlined in the discussions;
-// tap one to see what it means. The panel also has a search box.
+// another tab"). The panel lists the terms from this list that today's
+// discussions use (tap one to see what it means) and has a search box. (For a
+// day the terms were also dotted-underlined in the discussion text; Paul didn't
+// like that, so since Dec 1, 2026 the text is left plain.)
 //
 // The list was picked from the words the NWS Anchorage forecast discussions and
 // mountain weather summaries actually used Nov 23-30, 2026. The definitions are
@@ -1501,10 +1494,10 @@ function splitAfd(text) {
 //   src: null    -> no glossary entry (place names, newer models, and so on)
 // Other fields:
 //   t     = the term's name
-//   also  = other ways it's written, also underlined (an "s", "es", "ed" or "ing"
+//   also  = other ways it's written, also found (an "s", "es", "ed" or "ing"
 //           ending is allowed on any of them)
 //   cs    = true for abbreviations: must match upper/lower case exactly, so
-//           "NAM" is underlined but "nam" inside other text never is
+//           "NAM" is found but "nam" inside other text never is
 //   d     = the definition
 // =====================================================================
 const TERMS = [
@@ -1776,29 +1769,13 @@ function findTerms(text) {
   return kept;
 }
 
-// The terms underlined in the discussions on screen now (for the panel's list).
+// The terms used in the discussions on screen now (for the panel's list).
 // A "Set" is a list that holds each thing only once.
 const termsOnPage = new Set();
 
-// Put a piece of text into "box", with each term from the list turned into a
-// dotted-underlined button. Each term is underlined only the first time it shows
-// up in a paragraph, so the text doesn't turn into a sea of underlines.
-function addTextWithTerms(box, text) {
-  const done = new Set();
-  let pos = 0;                                     // how much of the text is already in the box
-  for (const { start, end, term } of findTerms(text)) {
-    if (done.has(term)) continue;
-    done.add(term);
-    termsOnPage.add(term);
-    box.append(text.slice(pos, start));            // the plain text before the term
-    const b = el("button", "term", text.slice(start, end));
-    b.type = "button";
-    b.dataset.term = TERMS.indexOf(term);          // which term it is (its place in the list)
-    box.appendChild(b);
-    pos = end;
-  }
-  box.append(text.slice(pos));                     // the rest of the text
-  return box;
+// Remember which terms a piece of discussion text uses. The text itself is shown plain.
+function noteTerms(text) {
+  for (const { term } of findTerms(text)) termsOnPage.add(term);
 }
 
 // Where a term's definition comes from, as a link: "NWS glossary: occluded front ↗"
@@ -1812,7 +1789,6 @@ function termSource(term) {
 }
 
 // Show one term's meaning in the card at the top of the panel
-// (on a phone, the card pops up at the bottom of the screen instead; see the style section).
 function showTerm(term) {
   const card = document.getElementById("term-card");
   const close = el("button", "close", "×");
@@ -1824,12 +1800,10 @@ function showTerm(term) {
   card.replaceChildren(close, el("b", null, term.t), el("p", null, term.d), src);
   card.hidden = false;
   card.closest(".terms-panel").scrollTop = 0;      // on a wide screen, scroll the panel back to the card
-  // Color every underlined copy of this term, so you can see which one is showing
-  document.querySelectorAll("button.term").forEach(b => b.classList.toggle("active", TERMS[b.dataset.term] === term));
+  card.scrollIntoView({ block: "nearest" });       // and make sure the card is on screen
 }
 function hideTerm() {
   document.getElementById("term-card").hidden = true;
-  document.querySelectorAll("button.term.active").forEach(b => b.classList.remove("active"));
 }
 
 // A row of small buttons, one per term; tapping one shows its meaning
@@ -1889,11 +1863,6 @@ function renderTermList() {
   box.replaceChildren(...parts);
 }
 
-// Tapping an underlined word: one listener for the whole page ("event delegation")
-document.addEventListener("click", ev => {
-  const b = ev.target.closest && ev.target.closest("button.term");
-  if (b) showTerm(TERMS[b.dataset.term]);
-});
 document.addEventListener("keydown", ev => { if (ev.key === "Escape") hideTerm(); });
 document.getElementById("term-search").addEventListener("input", renderTermList);
 
@@ -1910,12 +1879,12 @@ function addUnwrapped(container, text) {
   const box = el("div", "wx-text");
   if (bullets.length) {
     const ul = el("ul", "key-msgs");
-    bullets.forEach(b => ul.appendChild(addTextWithTerms(el("li"), b)));
+    bullets.forEach(b => { noteTerms(b); ul.appendChild(el("li", null, b)); });
     box.appendChild(ul);
   }
   // Skip "Key message..." / "DISCUSSION:" label lines; the list above covers them.
   paragraphs.filter(p => !/^(key messages?|discussion)\W*$/i.test(p))
-            .forEach(p => box.appendChild(addTextWithTerms(el("p"), p)));
+            .forEach(p => { noteTerms(p); box.appendChild(el("p", null, p)); });
   container.appendChild(box);
 }
 
