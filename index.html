@@ -291,6 +291,12 @@
   .block-types path, .block-types ellipse { fill: none; stroke: var(--text); stroke-width: 2; }
   .block-types .hi { fill: var(--series-1); font: 700 15px sans-serif; text-anchor: middle; }
   .block-types .lo { fill: var(--high); font: 700 15px sans-serif; text-anchor: middle; }
+  /* Snowfall forecast maps (NWS Anchorage): day 1 and day 2, one under the other,
+     right below the upper-air maps (Paul, Dec 1, 2026). Centered and capped at
+     1000px like the surface maps, so they don't get blurry on a wide screen. */
+  .snow-stack { display: grid; gap: 22px; }
+  .snow-stack figure { margin: 0; min-width: 0; text-align: center; }
+  .snow-stack .wx-img { max-width: 1000px; margin: 0 auto; }
   .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; font-size: 0.85rem; }
   /* Surface maps: the two maps one under the other, like the satellite loops */
   .sfc-stack { display: grid; gap: 22px; }
@@ -532,7 +538,27 @@
       <div class="meta">Source: <a href="https://a.atmos.washington.edu/~ovens/loops/" target="_blank" rel="noopener">University of Washington Atmospheric Sciences</a>. Updated every 3 hours. Play loop shows the last 24 hours.</div>
     </div>
 
-    <!-- 6. Link out to Mountain Weather's Alaska page (a link hub; it has no data feed to pull from) -->
+    <!-- 6. NWS Anchorage snowfall forecast maps, day 1 then day 2, right below the
+         upper-air maps (Paul, Dec 1, 2026). Filled in by loadSnowMaps() -->
+    <div class="panel" data-fold="snowfall">
+      <h3>Snowfall forecast (NWS Anchorage)</h3>
+      <div class="snow-stack">
+        <figure>
+          <figcaption class="sat-title">Day 1 snowfall</figcaption>
+          <div class="warn" id="snow1-note" hidden></div>
+          <a id="snow1-link" target="_blank" rel="noopener"><img id="snow1-img" class="wx-img" alt="NWS Anchorage day 1 snowfall forecast map"></a>
+        </figure>
+        <figure>
+          <figcaption class="sat-title">Day 2 snowfall</figcaption>
+          <div class="warn" id="snow2-note" hidden></div>
+          <a id="snow2-link" target="_blank" rel="noopener"><img id="snow2-img" class="wx-img" alt="NWS Anchorage day 2 snowfall forecast map"></a>
+        </figure>
+      </div>
+      <div class="meta">The forecast period and issue time are printed on each map. Tap a map to open it full size.
+        Source: <a href="https://www.weather.gov/afc/avalanche" target="_blank" rel="noopener">NWS Anchorage →</a></div>
+    </div>
+
+    <!-- 7. Link out to Mountain Weather's Alaska page (a link hub; it has no data feed to pull from) -->
     <div class="panel">
       <a href="https://www.mountainweather.com/mountain-states/alaska/" target="_blank" rel="noopener">Alaska Mountain Weather (mountainweather.com) →</a>
     </div>
@@ -2019,6 +2045,34 @@ function loadSurfaceMaps() {
   }
   img.onerror = () => { note.textContent = "Couldn't load this map from NOAA."; note.className = "warn"; };
   pick(3);                                        // open on the newest analysis
+}
+
+// --- Snowfall forecast maps (below the upper-air maps) ---
+// NWS Anchorage posts its day 1 and day 2 snowfall forecast maps at fixed
+// addresses and replaces each picture when a new forecast comes out, so the page
+// only needs to load each address (the same way as the OPC surface map above).
+const SNOW_MAPS = [
+  { day: 1, url: "https://www.weather.gov/images/afc/avalanche/avalanche_snow_day1.png" },
+  { day: 2, url: "https://www.weather.gov/images/afc/avalanche/avalanche_snow_day2.png" },
+];
+function loadSnowMaps() {
+  const stamp = `?t=${Date.now()}`;               // ask for a fresh copy, not one the browser saved
+  for (const map of SNOW_MAPS) {
+    // The three pieces of this map's figure in the HTML: e.g. snow1-img, snow1-link, snow1-note
+    const img = document.getElementById(`snow${map.day}-img`);
+    const link = document.getElementById(`snow${map.day}-link`);
+    const note = document.getElementById(`snow${map.day}-note`);
+    note.hidden = true;                           // clear an old error note after a Refresh
+    img.style.display = "";                       // (".wx-img" sets display, so "hidden" alone wouldn't hide it)
+    // If NWS doesn't send the picture, hide the empty picture and show a short note instead
+    img.onerror = () => {
+      img.style.display = "none";
+      note.textContent = `Couldn't load the day ${map.day} map from NWS.`;
+      note.hidden = false;
+    };
+    img.src = map.url + stamp;                    // show the map
+    link.href = map.url;                          // tapping it opens the full-size picture
+  }
 }
 
 // --- Blocking check (above the upper-air maps) ---
@@ -4010,7 +4064,7 @@ function loadWeather() {
   // Download the AVG once; the regional summary and the zone tables both use it.
   const avgRequest = getNwsProduct("AVG");
   // These run side by side; each one handles its own errors.
-  loadAvg(avgRequest); loadAfd(); SAT_LOOPS.forEach(loadSatLoop); loadSurfaceMaps(); loadUpperAir(); loadBlocking();
+  loadAvg(avgRequest); loadAfd(); SAT_LOOPS.forEach(loadSatLoop); loadSurfaceMaps(); loadUpperAir(); loadBlocking(); loadSnowMaps();
   loadZoneWeather(avgRequest);
 }
 
