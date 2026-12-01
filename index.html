@@ -238,14 +238,10 @@
   .key-msgs li { margin-bottom: 4px; }
   details { margin-top: 8px; }
   summary { cursor: pointer; font-weight: 600; color: var(--link); }
-  /* Weather terms: a search bar under the two forecast discussions (Paul, Dec 1, 2026) */
-  .disc-group { display: grid; gap: 14px; }
-  /* With both discussions folded there's nothing to look up, so the search bar hides.
-     ":has()" = "a group that has no open discussion panel in it". */
-  .disc-group:not(:has(> .panel[data-fold]:not(.folded))) > .terms-panel { display: none; }
-  .term-search { width: 100%; max-width: 420px; box-sizing: border-box; font: inherit; padding: 6px 8px; margin: 4px 0 6px;
+  /* Weather terms: a search bar at the bottom of each forecast discussion (Paul, Dec 1, 2026) */
+  .term-lookup { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); max-width: 75ch; }
+  .term-search { width: 100%; max-width: 420px; box-sizing: border-box; font: inherit; padding: 6px 8px; margin: 0 0 6px;
                  border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--text); }
-  #term-results { max-width: 75ch; }             /* same reading width as the discussions */
   .term-result { margin: 8px 0 12px; font-size: 0.9rem; }
   .term-result p { margin: 2px 0; }
   .term-src { font-size: 0.8rem; }
@@ -441,24 +437,12 @@
   <section class="wx" aria-label="Regional weather">
     <h2 class="wx-title">Regional weather</h2>
 
-    <!-- The two forecast discussions, then a search bar for weather terms under both
-         (Paul, Dec 1, 2026). The search bar hides when both discussions are folded. -->
-    <div class="disc-group">
-      <!-- 1. NWS mountain weather summary (from the Avalanche Weather Guidance product). First, open (Paul, Nov 28, 2026) -->
-      <div class="panel" id="avg-panel" data-fold="avg" data-open><h3>Mountain weather summary</h3><div class="meta">Loading…</div></div>
+    <!-- 1. NWS mountain weather summary (from the Avalanche Weather Guidance product). First, open (Paul, Nov 28, 2026).
+         Each of these two ends with a weather terms search bar (buildTermSearch). -->
+    <div class="panel" id="avg-panel" data-fold="avg" data-open><h3>Mountain weather summary</h3><div class="meta">Loading…</div></div>
 
-      <!-- 2. NWS Area Forecast Discussion, cleaned up. Folded at first -->
-      <div class="panel" id="afd-panel" data-fold="afd"><h3>NWS Forecast Discussion (Southcentral)</h3><div class="meta">Loading…</div></div>
-
-      <!-- 3. Weather terms: type a word, see what it means. Filled in by searchTerms(). -->
-      <div class="panel terms-panel" role="search" aria-label="Weather terms">
-        <h3>Weather terms</h3>
-        <div class="meta">Type a weather word from the discussions above to see what it means.</div>
-        <input type="search" id="term-search" class="term-search" placeholder="Search, e.g. occluded front"
-               aria-label="Search weather terms" autocomplete="off">
-        <div id="term-results"></div>
-      </div>
-    </div>
+    <!-- 2. NWS Area Forecast Discussion, cleaned up. Folded at first -->
+    <div class="panel" id="afd-panel" data-fold="afd"><h3>NWS Forecast Discussion (Southcentral)</h3><div class="meta">Loading…</div></div>
 
     <!-- 3. GOES-West satellite loops: GeoColor, then infrared, one under the other -->
     <div class="panel" data-fold="satellite">
@@ -1456,12 +1440,12 @@ function splitAfd(text) {
 }
 
 // =====================================================================
-// WEATHER TERMS: a search bar under the two forecast discussions
+// WEATHER TERMS: a search bar at the bottom of each forecast discussion
 // (Paul, Nov 30, 2026: "I didn't know what an occluded front was so I opened
 // another tab"). It's a search box: type a word and the matching terms below
 // show with their meanings. (Paul tried dotted-underlined terms in the text and
 // lists of terms to tap in a panel on the right; on Dec 1, 2026 he asked for plain
-// text and just a search bar under the discussions.)
+// text and just a search bar inside each discussion, at the bottom.)
 //
 // The list was picked from the words the NWS Anchorage forecast discussions and
 // mountain weather summaries actually used Nov 23-30, 2026. The definitions are
@@ -1725,12 +1709,27 @@ function termSource(term) {
   return document.createTextNode("Plain-language note (no glossary entry).");
 }
 
-// Search box: show the terms that match what's typed, with their meanings, then
-// a link to search the NWS glossary for it. With nothing typed, show nothing.
-// (Paul, Dec 1, 2026: search only, no lists of terms to pick from.)
-function searchTerms() {
-  const box = document.getElementById("term-results");
-  const q = document.getElementById("term-search").value.trim().toLowerCase();
+// The search bar at the bottom of each discussion: a label, the box you type in,
+// and a place for the results. Each discussion gets its own (Paul, Dec 1, 2026).
+function buildTermSearch() {
+  const wrap = el("div", "term-lookup");
+  wrap.setAttribute("role", "search");
+  wrap.appendChild(el("p", "label", "Look up a weather term"));
+  const input = el("input", "term-search");
+  input.type = "search";
+  input.placeholder = "Type a word, e.g. occluded front";
+  input.autocomplete = "off";
+  input.setAttribute("aria-label", "Look up a weather term");
+  const results = el("div");
+  input.addEventListener("input", () => searchTerms(input.value, results));   // runs on every key
+  wrap.append(input, results);
+  return wrap;
+}
+
+// Show the terms that match what's typed ("text") in "box", with their meanings,
+// then a link to search the NWS glossary for it. With nothing typed, show nothing.
+function searchTerms(text, box) {
+  const q = text.trim().toLowerCase();
   if (!q) { box.replaceChildren(); return; }
   const byName = (a, b) => a.t.localeCompare(b.t);         // A to Z
   // Rank the matches: 0 = the name starts with what you typed, 1 = a name contains
@@ -1760,7 +1759,6 @@ function searchTerms() {
   box.replaceChildren(...parts);
 }
 
-document.getElementById("term-search").addEventListener("input", searchTerms);   // runs on every key
 
 // Fill a panel: keeps its <h3> title, replaces everything else.
 function resetPanel(panel) {
@@ -1806,6 +1804,7 @@ async function loadAvg(avgRequest) {
   } catch (e) {
     panel.appendChild(el("div", "error", "Couldn't load the mountain weather summary (" + e.message + ")."));
   }
+  panel.appendChild(buildTermSearch());            // weather terms search bar at the bottom
 }
 
 // --- Area Forecast Discussion: Southcentral short term (open) + long term (folded) ---
@@ -1839,6 +1838,7 @@ async function loadAfd() {
   } catch (e) {
     panel.appendChild(el("div", "error", "Couldn't load the forecast discussion (" + e.message + ")."));
   }
+  panel.appendChild(buildTermSearch());            // weather terms search bar at the bottom
 }
 
 // ---------- Images (satellite and upper-air maps) ----------
@@ -2107,8 +2107,9 @@ async function loadBlocking() {
 // UW makes a new map every 3 hours (00, 03, 06 ... 21 UTC), named
 // YYYYMMDDHH00_500mb.gif, and keeps the older ones. A map appears 2 to 3 hours
 // after its time. Each level starts STOPPED on its newest map, with a "Play loop"
-// button like the webcams. Only when you press it does the page download the
-// other maps (the newest 8 that exist = 24 hours) and play them.
+// button like the webcams, and Back / Forward buttons to step one map at a time.
+// Only when you press one of them does the page download the other maps (the
+// newest 8 that exist = 24 hours).
 const UA_LEVELS = [
   { mb: 300, note: "~30,000 ft: jet stream" },
   { mb: 500, note: "~18,000 ft: troughs and ridges that steer storms" },
@@ -2132,8 +2133,12 @@ function loadUpperAir() {
     const btn = el("button", null, "Play loop");
     btn.type = "button";
     btn.disabled = true;                            // until the newest map has loaded
+    // Step one map at a time (Paul, Dec 1, 2026): Back = 3 hours older, Forward = 3 hours newer
+    const back = el("button", null, "◀ Back"), fwd = el("button", null, "Forward ▶");
+    back.type = fwd.type = "button";
+    back.title = "One map back (3 hours older)"; fwd.title = "One map forward (3 hours newer)";
     const label = el("span", "meta", "Loading the newest map…");
-    controls.append(btn, label);
+    controls.append(back, btn, fwd, label);
     fig.appendChild(controls);
     const img = el("img", "wx-img");
     img.alt = `${lvl.mb} mb upper-air map`;
@@ -2166,7 +2171,8 @@ function loadUpperAir() {
       const results = await Promise.all(candidates.map(c => tryImage(c.url)));
       return candidates.filter((c, i) => results[i]).slice(-UA_FRAMES);
     };
-    uaResets.push(attachLoop(btn, getFrames, show));
+    uaResets.push(attachLoop(btn, getFrames, show, { back, fwd }));
+    back.disabled = fwd.disabled = true;            // until the newest map has loaded
 
     // On page load, just find the newest map: try the newest time first, then the
     // one 3 hours before, and so on. A map that isn't there yet fails quickly.
@@ -2176,10 +2182,11 @@ function loadUpperAir() {
           if (!fig.isConnected) return;             // a Refresh replaced this map meanwhile
           show(candidates[k], 0, 1);
           btn.disabled = false;
+          back.disabled = false;                    // (Forward stays off: this is the newest)
           return;
         }
       }
-      img.remove(); btn.remove();
+      img.remove(); btn.remove(); back.remove(); fwd.remove();
       label.textContent = "No recent map found.";
     })();
   }
@@ -2507,37 +2514,56 @@ function extLink(text, href) {
 //   getFrames = an async function that finds the pictures and returns them as a
 //               list of { url, time }, oldest first (pictures already downloaded)
 //   show      = a function (frame, k, n) that puts picture k of n on screen
+//   steps     = optional { back, fwd }: two more buttons that step one picture
+//               at a time (Paul, Dec 1, 2026, for the upper-air maps). Pressing one
+//               while the loop plays stops it on the picture showing.
 // Returns a reset() function that stops the loop and forgets its pictures.
 // The full-size viewer calls it when you switch to another view.
 // The variables below are remembered between button presses (a "closure"),
 // like Static variables in a CRBasic Sub.
-function attachLoop(btn, getFrames, show) {
-  let frames = null, timer = null, i = 0, hold = 0;
+function attachLoop(btn, getFrames, show, steps) {
+  let frames = null, timer = null, i = 0, hold = 0;   // i = which picture is showing
   let round = 0;          // goes up on every reset, so a slow download for an old view is ignored
   const stop = () => {
     clearInterval(timer); camTimers.delete(timer); timer = null;
     btn.textContent = "Play loop";
   };
+  // Turn the step buttons on or off: you can't go back past the oldest picture or
+  // forward past the newest. Before the pictures are downloaded, the newest is
+  // showing, so only Back works.
+  const updateSteps = () => {
+    if (!steps) return;
+    steps.back.disabled = frames ? i === 0 : false;
+    steps.fwd.disabled = frames ? i === frames.length - 1 : true;
+  };
+  // Download the pictures the first time they're needed (by Play loop or a step).
+  // Returns true if there are at least 2 to step through.
+  const load = async () => {
+    if (frames) return true;
+    const myRound = round;
+    btn.disabled = true; btn.textContent = "Loading…";
+    if (steps) steps.back.disabled = steps.fwd.disabled = true;
+    let found = [];
+    try { found = await getFrames(); } catch (err) { found = []; }
+    if (myRound !== round) return false;           // the view changed while we waited
+    if (found.length < 2) {
+      btn.textContent = "No recent pictures";      // (both step buttons stay off too)
+      return false;
+    }
+    btn.disabled = false; btn.textContent = "Play loop";
+    frames = found;
+    i = frames.length - 1;                         // the newest is the one on screen
+    return true;
+  };
   btn.onclick = async () => {
     if (timer) {                                   // pressed "Stop"
       stop();
-      show(frames[frames.length - 1], frames.length - 1, frames.length);   // back to the newest
+      i = frames.length - 1;
+      show(frames[i], i, frames.length);           // back to the newest
+      updateSteps();
       return;
     }
-    if (!frames) {
-      const myRound = round;
-      btn.disabled = true; btn.textContent = "Loading…";
-      let found = [];
-      try { found = await getFrames(); } catch (err) { found = []; }
-      if (myRound !== round) return;               // the view changed while we waited
-      btn.disabled = false;
-      if (found.length < 2) {
-        btn.textContent = "No recent pictures";
-        btn.disabled = true;
-        return;
-      }
-      frames = found;
-    }
+    if (!(await load())) return;
     i = 0; hold = 0; show(frames[0], 0, frames.length);
     timer = setInterval(() => {
       if (i === frames.length - 1 && hold < 3) { hold++; return; }   // linger on the newest
@@ -2547,11 +2573,27 @@ function attachLoop(btn, getFrames, show) {
     }, 600);
     camTimers.add(timer);
     btn.textContent = "Stop";
+    if (steps) steps.back.disabled = steps.fwd.disabled = false;   // either one stops the loop
   };
+  if (steps) {
+    // dir = -1 for one picture older, +1 for one newer
+    const step = async dir => {
+      if (timer) stop();                           // stop the loop on the picture showing now
+      else if (!(await load())) return;
+      // Math.max/Math.min keep i between 0 (oldest) and the last one (newest)
+      i = Math.max(0, Math.min(frames.length - 1, i + dir));
+      show(frames[i], i, frames.length);
+      updateSteps();
+    };
+    steps.back.onclick = () => step(-1);
+    steps.fwd.onclick = () => step(+1);
+    updateSteps();
+  }
   return () => {
     if (timer) stop();
     frames = null; round++;
     btn.disabled = false; btn.textContent = "Play loop";
+    updateSteps();
   };
 }
 

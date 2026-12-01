@@ -23,7 +23,7 @@ browser each time the page opens:
   the avalanche problem icons. Tap a day to open that day's forecast. It comes from the copy below.
 - NWS Anchorage Area Forecast Discussion and Avalanche Weather Guidance (mountain forecast
   by elevation band, with 48-hour new snow and water totals)
-- Weather terms: a search bar under those two discussions.
+- Weather terms: a search bar at the bottom of each of those two discussions.
   Type a word (for example "occluded front") to see what it means in plain words, with a link
   to the NWS or American Meteorological Society glossary entry it's based on (111 terms).
   A word that isn't in the list gets a link to search the NWS glossary.
@@ -37,7 +37,7 @@ browser each time the page opens:
   until you tick its box above the Front Range table.
 - GOES-West GeoColor and infrared satellite loops (NOAA/NESDIS STAR) and the 300, 500 and
   850 mb upper-air maps (University of Washington). The upper-air maps start on the newest map;
-  press Play loop for the last 24 hours. Above them, a blocking check: whether the 500 mb
+  press Play loop for the last 24 hours, or Back / Forward to step one map (3 hours) at a time. Above them, a blocking check: whether the 500 mb
   flow is blocked anywhere from Kamchatka to western Canada right now (newest GFS analysis)
   and when each block was first seen (copied by the job below), plus a picture guide to blocking patterns.
 - Surface maps: NOAA's North Pacific analysis and NWS Anchorage's Alaska analyses and
