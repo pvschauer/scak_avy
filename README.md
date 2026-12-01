@@ -44,6 +44,10 @@ browser each time the page opens:
   press Play loop for the last 24 hours, or Back / Forward to step one map (3 hours) at a time. Above them, a blocking check: whether the 500 mb
   flow is blocked anywhere from Kamchatka to western Canada right now (newest GFS analysis)
   and when each block was first seen (copied by the job below), plus a picture guide to blocking patterns.
+- Snow forecast maps (below the upper-air maps): NWS Anchorage's day 1 and day 2 snow
+  amount maps for the avalanche areas, live from the
+  [NWS Anchorage avalanche weather page](https://www.weather.gov/afc/avalancheweather).
+  Each map prints its 24-hour period and issue time in Alaska time.
 - Surface maps: NOAA's North Pacific analysis and NWS Anchorage's Alaska analyses and
   forecasts, live from NOAA. Each map prints its time in Zulu; the line above it says how
   to convert, e.g. "Alaska time (AKST) = Zulu − 9 hours" (AKDT and 8 hours in summer,

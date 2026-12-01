@@ -268,6 +268,7 @@
   .ua-grid .wx-img { max-width: 1014px; margin: 0 auto; }
   .ua-grid figcaption { font-size: 0.85rem; color: var(--muted); margin-top: 4px; }
   .ua-grid .sat-title { color: var(--text); margin: 0; }   /* the level name above each loop */
+  .snow-maps .wx-img { max-width: 1024px; }      /* snow maps reuse the upper-air layout; they are 1024px wide */
   /* Blocking check above the upper-air loops: a sentence, then a small chart of
      forecast days (rows) by longitude (columns), orange where the 500 mb flow is blocked */
   .block-box { max-width: 820px; margin: 0 auto 10px; }
@@ -532,7 +533,16 @@
       <div class="meta">Source: <a href="https://a.atmos.washington.edu/~ovens/loops/" target="_blank" rel="noopener">University of Washington Atmospheric Sciences</a>. Updated every 3 hours. Play loop shows the last 24 hours.</div>
     </div>
 
-    <!-- 6. Link out to Mountain Weather's Alaska page (a link hub; it has no data feed to pull from) -->
+    <!-- 6. NWS Anchorage snow forecast maps for the avalanche areas, day 1 above day 2
+         (Paul, Dec 1, 2026). The pictures are filled in by loadSnowMaps(). -->
+    <div class="panel" data-fold="snow-maps">
+      <h3>Snow forecast maps (NWS Anchorage)</h3>
+      <div class="ua-grid snow-maps" id="snow-maps"></div>
+      <div class="meta">Source: <a href="https://www.weather.gov/afc/avalancheweather" target="_blank" rel="noopener">NWS Anchorage avalanche weather page</a>.
+        Each map's 24-hour period and issue time are printed at its top, in Alaska time. Tap a map to open it full size.</div>
+    </div>
+
+    <!-- 7. Link out to Mountain Weather's Alaska page (a link hub; it has no data feed to pull from) -->
     <div class="panel">
       <a href="https://www.mountainweather.com/mountain-states/alaska/" target="_blank" rel="noopener">Alaska Mountain Weather (mountainweather.com) →</a>
     </div>
@@ -2123,6 +2133,37 @@ const UA_LEVELS = [
   { mb: 500, note: "~18,000 ft: troughs and ridges that steer storms" },
   { mb: 850, note: "~5,000 ft: low-level temperature and moisture" },
 ];
+// ---------- Snow forecast maps (NWS Anchorage) ----------
+// Two pictures from the NWS Anchorage avalanche weather page: forecast snow for the
+// next 24 hours (day 1) and the 24 hours after that (day 2), with amounts for the
+// avalanche areas (Hatcher Pass, Turnagain Pass, Summit Lake, ...). NWS replaces the
+// pictures at the same web address when it issues a new forecast, so we just show them.
+// Added for Paul, Dec 1, 2026.
+const SNOW_MAP_URL = "https://www.weather.gov/images/afc/avalanche/avalanche_snow_day";   // + "1.png" or "2.png"
+function loadSnowMaps() {
+  const box = document.getElementById("snow-maps");
+  const stamp = `?t=${Date.now()}`;               // ask for a fresh copy, not one the browser saved
+  const figures = [1, 2].map(day => {
+    const url = `${SNOW_MAP_URL}${day}.png`;
+    const fig = el("figure");
+    const title = el("figcaption", "sat-title", `Day ${day}`);
+    // The picture sits inside a link, so tapping it opens the full-size map in a new tab
+    const link = el("a");
+    link.href = url;
+    link.target = "_blank";
+    link.rel = "noopener";
+    const img = el("img", "wx-img");
+    img.alt = `NWS Anchorage day ${day} snow forecast map`;
+    img.loading = "lazy";                         // don't download it until the section is opened
+    img.onerror = () => fig.replaceChildren(title, el("p", "warn", `Couldn't load the day ${day} map from NWS.`));
+    img.src = url + stamp;
+    link.appendChild(img);
+    fig.append(title, link);
+    return fig;
+  });
+  box.replaceChildren(...figures);                // replaces the old maps on a Refresh
+}
+
 const UA_FRAMES = 8;                              // 8 maps x 3 hours = 24 hours
 let uaResets = [];                                // each level's loop "reset" switch, so Refresh can stop them
 // The blocking check's box, found once and kept here, because each Refresh
@@ -4010,7 +4051,7 @@ function loadWeather() {
   // Download the AVG once; the regional summary and the zone tables both use it.
   const avgRequest = getNwsProduct("AVG");
   // These run side by side; each one handles its own errors.
-  loadAvg(avgRequest); loadAfd(); SAT_LOOPS.forEach(loadSatLoop); loadSurfaceMaps(); loadUpperAir(); loadBlocking();
+  loadAvg(avgRequest); loadAfd(); SAT_LOOPS.forEach(loadSatLoop); loadSurfaceMaps(); loadUpperAir(); loadBlocking(); loadSnowMaps();
   loadZoneWeather(avgRequest);
 }
 
