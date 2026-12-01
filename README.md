@@ -23,10 +23,10 @@ browser each time the page opens:
   the avalanche problem icons. Tap a day to open that day's forecast. It comes from the copy below.
 - NWS Anchorage Area Forecast Discussion and Avalanche Weather Guidance (mountain forecast
   by elevation band, with 48-hour new snow and water totals)
-- Weather terms, to the right of those two discussions (below them on a phone): a search box,
-  the terms today's discussions use, and all 111 terms. Tap one to see what it means in plain
-  words, with a link to the NWS or American Meteorological Society glossary entry it's based
-  on. A word that isn't in the list gets a link to search the NWS glossary.
+- Weather terms: a search bar under those two discussions.
+  Type a word (for example "occluded front") to see what it means in plain words, with a link
+  to the NWS or American Meteorological Society glossary entry it's based on (111 terms).
+  A word that isn't in the list gets a link to search the NWS glossary.
 - Weather station readings: a current conditions table, then a week of temperature,
   humidity, wind (sustained speed solid, gusts dashed, on one graph) and wind direction graphs with all of a zone's stations on the same
   charts (like the SNOTEL charts), plus a wind rose per station (past 24 hours or 7 days).

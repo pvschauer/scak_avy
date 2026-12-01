@@ -238,33 +238,17 @@
   .key-msgs li { margin-bottom: 4px; }
   details { margin-top: 8px; }
   summary { cursor: pointer; font-weight: 600; color: var(--link); }
-  /* Weather terms: the two forecast discussions on the left, the terms panel on the right.
-     minmax(0, 1fr) = "take the rest of the width, and shrink if needed". */
-  .disc-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 14px; align-items: start; }
-  .disc-main { display: grid; gap: 14px; min-width: 0; }
-  /* "sticky": the panel stays in view while you scroll down a long discussion,
-     and scrolls on its own if it's taller than the window */
-  .terms-panel { position: sticky; top: 10px; max-height: calc(100vh - 20px); overflow-y: auto; }
-  /* With both discussions folded there's nothing to look up, so the panel hides.
-     ":has()" = "a layout that has no open discussion panel in it". */
-  .disc-layout:not(:has(.disc-main > .panel:not(.folded))) { grid-template-columns: minmax(0, 1fr); }
-  .disc-layout:not(:has(.disc-main > .panel:not(.folded))) .terms-panel { display: none; }
-  .term-card { border: 1px solid var(--line); border-left: 4px solid var(--link); border-radius: 8px;
-               padding: 8px 32px 8px 10px; margin: 8px 0 10px; position: relative; background: var(--card); }
-  .term-card p { margin: 4px 0; }
-  .term-card .close { position: absolute; top: 4px; right: 4px; padding: 0 8px; font-size: 1.1rem; line-height: 1.6; }
-  .term-search { width: 100%; box-sizing: border-box; font: inherit; padding: 6px 8px; margin: 4px 0 10px;
+  /* Weather terms: a search bar under the two forecast discussions (Paul, Dec 1, 2026) */
+  .disc-group { display: grid; gap: 14px; }
+  /* With both discussions folded there's nothing to look up, so the search bar hides.
+     ":has()" = "a group that has no open discussion panel in it". */
+  .disc-group:not(:has(> .panel[data-fold]:not(.folded))) > .terms-panel { display: none; }
+  .term-search { width: 100%; max-width: 420px; box-sizing: border-box; font: inherit; padding: 6px 8px; margin: 4px 0 6px;
                  border: 1px solid var(--line); border-radius: 6px; background: var(--card); color: var(--text); }
-  .term-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 10px; }
-  .term-chips button { padding: 2px 8px; font-size: 0.82rem; }
-  .term-result { margin: 0 0 12px; font-size: 0.9rem; }
+  #term-results { max-width: 75ch; }             /* same reading width as the discussions */
+  .term-result { margin: 8px 0 12px; font-size: 0.9rem; }
   .term-result p { margin: 2px 0; }
   .term-src { font-size: 0.8rem; }
-  /* Phone or narrow window: the panel goes below the discussions */
-  @media (max-width: 900px) {
-    .disc-layout { grid-template-columns: minmax(0, 1fr); }
-    .terms-panel { position: static; max-height: none; overflow: visible; }
-  }
 
   /* Images: fill the panel width but never get bigger than their real size */
   .wx-img { display: block; width: 100%; height: auto; border-radius: 6px; background: #000; }
@@ -457,27 +441,23 @@
   <section class="wx" aria-label="Regional weather">
     <h2 class="wx-title">Regional weather</h2>
 
-    <!-- The two forecast discussions on the left, and the Weather terms panel on the
-         right (below them on a phone). Paul, Nov 30, 2026. -->
-    <div class="disc-layout">
-      <div class="disc-main">
-        <!-- 1. NWS mountain weather summary (from the Avalanche Weather Guidance product). First, open (Paul, Nov 28, 2026) -->
-        <div class="panel" id="avg-panel" data-fold="avg" data-open><h3>Mountain weather summary</h3><div class="meta">Loading…</div></div>
+    <!-- The two forecast discussions, then a search bar for weather terms under both
+         (Paul, Dec 1, 2026). The search bar hides when both discussions are folded. -->
+    <div class="disc-group">
+      <!-- 1. NWS mountain weather summary (from the Avalanche Weather Guidance product). First, open (Paul, Nov 28, 2026) -->
+      <div class="panel" id="avg-panel" data-fold="avg" data-open><h3>Mountain weather summary</h3><div class="meta">Loading…</div></div>
 
-        <!-- 2. NWS Area Forecast Discussion, cleaned up. Folded at first -->
-        <div class="panel" id="afd-panel" data-fold="afd"><h3>NWS Forecast Discussion (Southcentral)</h3><div class="meta">Loading…</div></div>
-      </div>
+      <!-- 2. NWS Area Forecast Discussion, cleaned up. Folded at first -->
+      <div class="panel" id="afd-panel" data-fold="afd"><h3>NWS Forecast Discussion (Southcentral)</h3><div class="meta">Loading…</div></div>
 
-      <!-- Weather terms: search, or tap a term from today's discussions.
-           Filled in by renderTermList() and showTerm(). -->
-      <aside class="panel terms-panel" aria-label="Weather terms">
+      <!-- 3. Weather terms: type a word, see what it means. Filled in by searchTerms(). -->
+      <div class="panel terms-panel" role="search" aria-label="Weather terms">
         <h3>Weather terms</h3>
-        <div class="meta">Search, or tap a term from today's discussions to see what it means.</div>
-        <div class="term-card" id="term-card" role="status" hidden></div>
+        <div class="meta">Type a weather word from the discussions above to see what it means.</div>
         <input type="search" id="term-search" class="term-search" placeholder="Search, e.g. occluded front"
                aria-label="Search weather terms" autocomplete="off">
         <div id="term-results"></div>
-      </aside>
+      </div>
     </div>
 
     <!-- 3. GOES-West satellite loops: GeoColor, then infrared, one under the other -->
@@ -1476,12 +1456,12 @@ function splitAfd(text) {
 }
 
 // =====================================================================
-// WEATHER TERMS: the panel to the right of the two forecast discussions
+// WEATHER TERMS: a search bar under the two forecast discussions
 // (Paul, Nov 30, 2026: "I didn't know what an occluded front was so I opened
-// another tab"). The panel lists the terms from this list that today's
-// discussions use (tap one to see what it means) and has a search box. (For a
-// day the terms were also dotted-underlined in the discussion text; Paul didn't
-// like that, so since Dec 1, 2026 the text is left plain.)
+// another tab"). It's a search box: type a word and the matching terms below
+// show with their meanings. (Paul tried dotted-underlined terms in the text and
+// lists of terms to tap in a panel on the right; on Dec 1, 2026 he asked for plain
+// text and just a search bar under the discussions.)
 //
 // The list was picked from the words the NWS Anchorage forecast discussions and
 // mountain weather summaries actually used Nov 23-30, 2026. The definitions are
@@ -1494,10 +1474,7 @@ function splitAfd(text) {
 //   src: null    -> no glossary entry (place names, newer models, and so on)
 // Other fields:
 //   t     = the term's name
-//   also  = other ways it's written, also found (an "s", "es", "ed" or "ing"
-//           ending is allowed on any of them)
-//   cs    = true for abbreviations: must match upper/lower case exactly, so
-//           "NAM" is found but "nam" inside other text never is
+//   also  = other names or spellings, which the search also matches
 //   d     = the definition
 // =====================================================================
 const TERMS = [
@@ -1608,9 +1585,9 @@ const TERMS = [
   // ----- Rising, sinking and moving air -----
   { t: "advection", also: ["advect", "advects", "advecting", "warm air advection", "cold air advection"], nws: "advection",
     d: "Something carried sideways by the wind, such as warm air, cold air or moisture moving in." },
-  { t: "WAA", cs: true, nws: "warm advection",
+  { t: "WAA", nws: "warm advection",
     d: "Warm air advection: wind carrying warmer air in. It often comes with rising air and steady precipitation." },
-  { t: "CAA", cs: true, nws: "cold advection",
+  { t: "CAA", nws: "cold advection",
     d: "Cold air advection: wind carrying colder air in. Snow levels drop." },
   { t: "ascent", nws: "lift",
     d: "Rising air. Rising air cools and makes clouds and precipitation. (In \"the low lifts north\" it just means moves north.)" },
@@ -1692,9 +1669,9 @@ const TERMS = [
     d: "The layer where it is about 10 to 0 °F (−12 to −18 °C). Snow crystals grow there as fluffy, star-shaped dendrites, so when it's saturated with rising air, snowfall can pile up fast." },
   { t: "snow ratio", also: ["snow-to-liquid ratio", "snow to liquid ratio", "snow ratios"], src: null,
     d: "How many inches of snow one inch of water makes. About 10 to 1 is typical; cold, fluffy snow can be 15 to 20 to 1, and wet coastal snow 5 to 8 to 1." },
-  { t: "QPF", cs: true, nws: "quantitative precipitation forecast",
+  { t: "QPF", nws: "quantitative precipitation forecast",
     d: "Quantitative Precipitation Forecast: the forecast amount of liquid water (snow melted down), in inches." },
-  { t: "PoP", also: ["PoPs", "POP", "POPs"], cs: true, nws: "probability of precipitation",
+  { t: "PoP", also: ["PoPs", "POP", "POPs"], nws: "probability of precipitation",
     d: "Probability of Precipitation: the chance, in percent, of at least 0.01 inch of liquid at a spot during the forecast period." },
   { t: "stratus", nws: "stratus",
     d: "A low, flat, gray layer of cloud. Low stratus often goes with fog." },
@@ -1710,73 +1687,33 @@ const TERMS = [
     d: "A single, full-detail run of a model, as opposed to an ensemble of runs." },
   { t: "run-to-run", also: ["run to run"], ams: "numerical-forecasting",
     d: "How a model's forecast changes from one run to the next (new runs come every 6 or 12 hours). Big changes mean low confidence." },
-  { t: "GFS", cs: true, nws: "GFS",
+  { t: "GFS", nws: "GFS",
     d: "Global Forecast System: the US (NOAA) global weather model, run 4 times a day out to 16 days." },
-  { t: "ECMWF", also: ["ECWMF", "EC", "Euro", "European"], cs: true, web: "https://www.ecmwf.int/",
+  { t: "ECMWF", also: ["ECWMF", "EC", "Euro", "European"], web: "https://www.ecmwf.int/",
     d: "The European Centre for Medium-Range Weather Forecasts' global model, the \"Euro\". Often among the most accurate several days out." },
-  { t: "Canadian", also: ["GEM", "CMC", "GDPS"], cs: true, src: null,
+  { t: "Canadian", also: ["GEM", "CMC", "GDPS"], src: null,
     d: "Canada's global weather model (GEM, run by the Canadian Meteorological Centre)." },
-  { t: "NAM", cs: true, nws: "North American Mesoscale",
+  { t: "NAM", nws: "North American Mesoscale",
     d: "North American Mesoscale model: a US model with finer detail than the GFS, out to about 3.5 days." },
-  { t: "HRRR", cs: true, nws: "HRRR",
+  { t: "HRRR", nws: "HRRR",
     d: "High-Resolution Rapid Refresh: a detailed US model run often, out to about 2 days. It has an Alaska version." },
-  { t: "RRFS", cs: true, src: null,
+  { t: "RRFS", src: null,
     d: "Rapid Refresh Forecast System: NOAA's newer high-detail, rapidly updated model." },
-  { t: "NBM", also: ["National Blend", "National Blend of Models"], cs: true, nws: "NBM",
+  { t: "NBM", also: ["National Blend", "National Blend of Models"], nws: "NBM",
     d: "National Blend of Models: NOAA's blend of many models, often the starting point for NWS forecasts." },
 
   // ----- Alerts and place names -----
   { t: "warning", also: ["watch", "advisory", "advisories", "warnings", "watches"], nws: "warning",
     d: "NWS alert levels. A Watch: hazardous weather is possible. A Warning: it's expected or happening and is dangerous. An Advisory: less serious, but still a hazard or a nuisance." },
-  { t: "AKPEN", also: ["AKPen", "Akpen"], cs: true, src: null,
+  { t: "AKPEN", also: ["AKPen", "Akpen"], src: null,
     d: "The Alaska Peninsula." },
-  { t: "PWS", cs: true, src: null,
+  { t: "PWS", src: null,
     d: "Prince William Sound." },
-  { t: "Mat-Su", also: ["MatSu", "Mat-su", "Matsu"], cs: true, src: null,
+  { t: "Mat-Su", also: ["MatSu", "Mat-su", "Matsu"], src: null,
     d: "The Matanuska-Susitna valleys (Palmer, Wasilla, Hatcher Pass area)." },
   { t: "Kennedy Entrance", src: null,
     d: "The strait between the outer Kenai Peninsula and the Barren Islands, at the mouth of Cook Inlet." },
 ];
-
-// Turn each term's names into a "regular expression" (a text pattern) once,
-// when the page opens. For "shortwave" with also: ["short wave", "shortwave trough"] it builds
-//   \b(?:shortwave[-\s]?trough|short[-\s]?wave|shortwave)(?:s|es|ed|ing)?\b
-// \b = edge of a word, so "ridge" doesn't match inside "ridgetop".
-// [-\s]? = a hyphen, a space or nothing, so "short wave", "short-wave" and
-// "shortwave" all match. Longer names are tried first.
-// "g" = find every match, "i" = ignore upper/lower case (left off when cs is true).
-for (const term of TERMS) {
-  const names = [term.t, ...(term.also || [])].sort((a, b) => b.length - a.length);
-  const escape = w => w.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");   // treat . ( / etc. as plain text
-  const pattern = names.map(n => n.split(/[\s-]+/).map(escape).join("[-\\s]?")).join("|");
-  term.re = new RegExp(`\\b(?:${pattern})(?:s|es|ed|ing)?\\b`, term.cs ? "g" : "gi");
-}
-
-// Every term found in one piece of text, in order: [{ start, end, term }].
-// Where two terms overlap ("occluded front" and "front"), the longer one wins.
-function findTerms(text) {
-  const hits = [];
-  for (const term of TERMS) {
-    term.re.lastIndex = 0;                         // start each search at the beginning
-    let m;
-    while ((m = term.re.exec(text))) hits.push({ start: m.index, end: m.index + m[0].length, term });
-  }
-  // Sort by where they start; at the same start, longest first
-  hits.sort((a, b) => a.start - b.start || (b.end - b.start) - (a.end - a.start));
-  const kept = [];
-  let upTo = 0;                                    // end of the last match we kept
-  for (const h of hits) if (h.start >= upTo) { kept.push(h); upTo = h.end; }
-  return kept;
-}
-
-// The terms used in the discussions on screen now (for the panel's list).
-// A "Set" is a list that holds each thing only once.
-const termsOnPage = new Set();
-
-// Remember which terms a piece of discussion text uses. The text itself is shown plain.
-function noteTerms(text) {
-  for (const { term } of findTerms(text)) termsOnPage.add(term);
-}
 
 // Where a term's definition comes from, as a link: "NWS glossary: occluded front ↗"
 function termSource(term) {
@@ -1788,54 +1725,14 @@ function termSource(term) {
   return document.createTextNode("Plain-language note (no glossary entry).");
 }
 
-// Show one term's meaning in the card at the top of the panel
-function showTerm(term) {
-  const card = document.getElementById("term-card");
-  const close = el("button", "close", "×");
-  close.type = "button";
-  close.setAttribute("aria-label", "Close");
-  close.onclick = hideTerm;
-  const src = el("div", "term-src");
-  src.appendChild(termSource(term));
-  card.replaceChildren(close, el("b", null, term.t), el("p", null, term.d), src);
-  card.hidden = false;
-  card.closest(".terms-panel").scrollTop = 0;      // on a wide screen, scroll the panel back to the card
-  card.scrollIntoView({ block: "nearest" });       // and make sure the card is on screen
-}
-function hideTerm() {
-  document.getElementById("term-card").hidden = true;
-}
-
-// A row of small buttons, one per term; tapping one shows its meaning
-function termChips(terms) {
-  const row = el("div", "term-chips");
-  for (const term of terms) {
-    const b = el("button", null, term.t);
-    b.type = "button";
-    b.onclick = () => showTerm(term);
-    row.appendChild(b);
-  }
-  return row;
-}
-
-// Fill the list under the search box. With nothing typed: the terms in today's
-// discussions, then all terms (folded). With something typed: the matching
-// terms with their meanings, then a link to search the NWS glossary for it.
-function renderTermList() {
+// Search box: show the terms that match what's typed, with their meanings, then
+// a link to search the NWS glossary for it. With nothing typed, show nothing.
+// (Paul, Dec 1, 2026: search only, no lists of terms to pick from.)
+function searchTerms() {
   const box = document.getElementById("term-results");
   const q = document.getElementById("term-search").value.trim().toLowerCase();
+  if (!q) { box.replaceChildren(); return; }
   const byName = (a, b) => a.t.localeCompare(b.t);         // A to Z
-  if (!q) {
-    const today = [...termsOnPage].sort(byName);
-    const all = el("details");
-    all.appendChild(el("summary", null, `All ${TERMS.length} terms`));
-    all.appendChild(termChips([...TERMS].sort(byName)));
-    box.replaceChildren(
-      el("p", "label", `In today's discussions (${today.length})`),
-      today.length ? termChips(today) : el("div", "meta", "None yet (the discussions may still be loading)."),
-      all);
-    return;
-  }
   // Rank the matches: 0 = the name starts with what you typed, 1 = a name contains
   // it, 2 = only the definition mentions it. Then A to Z within each rank.
   const rank = term => {
@@ -1863,8 +1760,7 @@ function renderTermList() {
   box.replaceChildren(...parts);
 }
 
-document.addEventListener("keydown", ev => { if (ev.key === "Escape") hideTerm(); });
-document.getElementById("term-search").addEventListener("input", renderTermList);
+document.getElementById("term-search").addEventListener("input", searchTerms);   // runs on every key
 
 // Fill a panel: keeps its <h3> title, replaces everything else.
 function resetPanel(panel) {
@@ -1879,12 +1775,12 @@ function addUnwrapped(container, text) {
   const box = el("div", "wx-text");
   if (bullets.length) {
     const ul = el("ul", "key-msgs");
-    bullets.forEach(b => { noteTerms(b); ul.appendChild(el("li", null, b)); });
+    bullets.forEach(b => ul.appendChild(el("li", null, b)));
     box.appendChild(ul);
   }
   // Skip "Key message..." / "DISCUSSION:" label lines; the list above covers them.
   paragraphs.filter(p => !/^(key messages?|discussion)\W*$/i.test(p))
-            .forEach(p => { noteTerms(p); box.appendChild(el("p", null, p)); });
+            .forEach(p => box.appendChild(el("p", null, p)));
   container.appendChild(box);
 }
 
@@ -1903,7 +1799,6 @@ async function loadAvg(avgRequest) {
     if (end >= 0) disc = disc.slice(0, end);
     panel.appendChild(el("div", "meta", "NWS Anchorage Avalanche Weather Guidance, issued " + fmtTime(prod.issuanceTime)));
     addUnwrapped(panel, disc || "No discussion found in this product.");
-    renderTermList();                              // list the terms it used in the Weather terms panel
     const a = el("a", null, "Full Avalanche Weather Guidance (zone tables) →");
     a.href = "https://forecast.weather.gov/product.php?issuedby=AFC&product=AVG&site=afc";
     a.target = "_blank"; a.rel = "noopener";
@@ -1936,7 +1831,6 @@ async function loadAfd() {
         panel.appendChild(det);
       }
     }
-    renderTermList();                              // list the terms it used in the Weather terms panel
     const a = el("a", null, "Full forecast discussion on weather.gov →");
     a.href = "https://forecast.weather.gov/product.php?site=NWS&issuedby=AFC&product=AFD&format=CI&version=1&glossary=1";
     a.target = "_blank"; a.rel = "noopener";
@@ -3903,8 +3797,6 @@ function loadObservations() {
 }
 
 function loadWeather() {
-  termsOnPage.clear();                             // the discussions are about to be drawn again
-  hideTerm();
   // Download the AVG once; the regional summary and the zone tables both use it.
   const avgRequest = getNwsProduct("AVG");
   // These run side by side; each one handles its own errors.
@@ -4038,7 +3930,6 @@ async function loadHistory() {
 // Set up the fold-up cards written in the HTML above (data-fold), then hook up
 // the Refresh button, then run once now.
 document.querySelectorAll("[data-fold]").forEach(card => setupFold(card, card.dataset.fold, card.hasAttribute("data-open")));
-renderTermList();                                  // the Weather terms panel's list, until the discussions arrive
 document.getElementById("refresh").addEventListener("click", () => { loadAll(); loadWeather(); loadObservations(); loadHistory(); });
 loadAll();
 loadWeather();
