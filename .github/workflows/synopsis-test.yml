@@ -30,18 +30,16 @@ jobs:
         run: |
           curl -s -H "x-goog-api-key: $GEMINI_API_KEY" "https://generativelanguage.googleapis.com/v1beta/models?pageSize=200" \
             | jq -r '.models[] | select(.supportedGenerationMethods | index("generateContent")) | .name' | grep -i flash || true
-      - name: Synopsis from Flash-Lite (the one we'd use)
+      # Flash-Lite already tested (Dec 1). Now try each Flash version once, 2 minutes max each.
+      - name: Synopses from the Flash versions
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GEMINI_MODEL: gemini-flash-lite-latest
-        run: node scripts/fetch-synopsis.mjs out/synopsis-flash-lite.json
-        continue-on-error: true
-      - name: Synopsis from Flash (bigger model, for comparison)
-        env:
-          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GEMINI_MODEL: gemini-3.5-flash   # gemini-flash-latest kept answering "high demand"; 2.5 is closed to new users
-        run: node scripts/fetch-synopsis.mjs out/synopsis-flash.json
-        continue-on-error: true
+          GEMINI_TRIES: 1
+        run: |
+          for m in gemini-3.8-flash gemini-3.7-flash gemini-3.6-flash gemini-3-flash-preview gemini-3.5-flash; do
+            echo "===== $m"
+            GEMINI_MODEL=$m node scripts/fetch-synopsis.mjs out/synopsis-$m.json || echo "FAILED $m"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: synopsis-test

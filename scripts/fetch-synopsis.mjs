@@ -34,6 +34,8 @@ const KEY = process.env.GEMINI_API_KEY;
 // its newest Flash-Lite model is, so this doesn't break when Google retires an
 // older one. Set GEMINI_MODEL to try a different model.
 const MODEL = process.env.GEMINI_MODEL || "gemini-flash-lite-latest";
+// How many times to try when Gemini is busy (the test sets 1 to try several models quickly)
+const TRIES = Number(process.env.GEMINI_TRIES || 4);
 const NWS_HEADERS = { "User-Agent": "scak-avy-dashboard", "Accept": "application/geo+json" };
 
 // --- NWS: get the newest AVG or AFD from the Anchorage office (same as the page does) ---
@@ -105,7 +107,7 @@ async function askGemini(prompt) {
       return await askGeminiOnce(prompt);
     } catch (e) {
       const busy = e.retry || e.name === "TypeError" || e.name === "TimeoutError";  // TypeError = network failure
-      if (!busy || attempt >= 4) throw e;
+      if (!busy || attempt >= TRIES) throw e;
       console.log(`Try ${attempt} failed (${e.message}). Waiting ${30 * attempt} s, then trying again.`);
       await new Promise(done => setTimeout(done, 30000 * attempt));   // a pause, like Delay() in CRBasic
     }
