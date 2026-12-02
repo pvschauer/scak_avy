@@ -4180,8 +4180,29 @@ async function loadHistory() {
 
 // Set up the fold-up cards written in the HTML above (data-fold), then hook up
 // the Refresh button, then run once now.
-document.querySelectorAll("[data-fold]").forEach(card => setupFold(card, card.dataset.fold, card.hasAttribute("data-open")));
-document.getElementById("refresh").addEventListener("click", () => { loadAll(); loadWeather(); loadObservations(); loadHistory(); });
+// The cards written in the HTML are kept in a list here, before the script adds the
+// zone weather cards, so Refresh can fold just these back up (see resetView below).
+const pageCards = [...document.querySelectorAll("[data-fold]")];
+pageCards.forEach(card => setupFold(card, card.dataset.fold, card.hasAttribute("data-open")));
+
+// Refresh = fresh data AND the page back to how it looks the first time you open it
+// (Paul, Dec 2, 2026):
+//   1. forget the saved choices: which cards were opened or folded, and which station /
+//      SNOTEL boxes were ticked (removeItem deletes one saved setting from this browser)
+//   2. fold the cards above back to their starting setup (open only if marked data-open)
+//   3. close the small fold-out boxes (<details>), e.g. the blocking-pattern guide
+// Everything the script builds (zone weather cards, graph zoom, wind rose and season
+// buttons, map loops, the weather term search) is built again from scratch by the
+// load...() functions, so with the saved choices gone it comes back in its starting setup too.
+function resetView() {
+  try { localStorage.removeItem(FOLD_KEY); localStorage.removeItem(SHOWN_KEY); } catch (e) { /* can't save here anyway */ }
+  pageCards.forEach(card => setFolded(card, !card.hasAttribute("data-open")));
+  document.querySelectorAll("details[open]").forEach(box => { box.open = false; });
+}
+document.getElementById("refresh").addEventListener("click", () => {
+  resetView();                                    // first, so the rebuilt cards use the defaults
+  loadAll(); loadWeather(); loadObservations(); loadHistory();
+});
 loadAll();
 loadWeather();
 loadObservations();

@@ -107,7 +107,10 @@ Below the avalanche cards, each card folds up to its title: tap the title to ope
 it. At first only the mountain weather summary and the avalanche forecast are open. Inside
 each zone weather card, each part (webcams, NWS mountain forecast, station table, station
 graphs and wind roses, SNOTEL) folds the same way; at first the webcams and the station
-table are open. After that, each browser remembers what you opened.
+table are open. After that, each browser remembers what you opened (and which station
+boxes you ticked), even if you reload the page. The page's Refresh button gets fresh data
+and puts everything back to that starting setup: cards folded the way they start, station
+boxes back to their defaults, graphs back to the full week, fold-out boxes closed.
 
 This page is an unofficial summary. Always read the full forecast from the avalanche
 center before you go.
