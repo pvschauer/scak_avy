@@ -17,7 +17,7 @@
          the past week.
       5. Avalanche forecast: one card per zone, side by side like the
          cards at the top, with the rest of each forecast (problems, discussion, weather)
-      6. Avalanche history: every day of the season as icons (danger triangle and
+      6. Avalanche forecast history: every day of the season as icons (danger triangle and
          problems), one column per zone, like CNFAIC's archive page. Tap a day to open
          that day's forecast. Copied into data/history.json by the free GitHub job.
 
@@ -193,7 +193,7 @@
   .scale text { font-size: 10px; fill: var(--muted); }
   .scale text.on { fill: var(--text); font-weight: 700; }
 
-  /* Avalanche history: one scrolling list of days per zone */
+  /* Avalanche forecast history: one scrolling list of days per zone */
   .hist-list { max-height: 70vh; overflow-y: auto; }   /* a long season scrolls inside the card */
   .hist-row {
     display: flex; align-items: center; gap: 10px; padding: 6px 14px;
@@ -586,10 +586,10 @@
     <div id="discussions"></div>
   </section>
 
-  <!-- AVALANCHE HISTORY: each day's danger and problems as icons, one column per zone,
+  <!-- AVALANCHE FORECAST HISTORY (renamed by Paul, Dec 1, 2026; its saved fold name stays "history"): each day's danger and problems as icons, one column per zone,
        modeled on https://www.cnfaic.org/forecast/turnagain/archives/. Filled in by loadHistory(). -->
-  <section class="wx" aria-label="Avalanche history" data-fold="history">
-    <h2 class="wx-title">Avalanche history</h2>
+  <section class="wx" aria-label="Avalanche forecast history" data-fold="history">
+    <h2 class="wx-title">Avalanche forecast history</h2>
     <div class="meta" id="hist-meta">Loading the forecast history…</div>
     <div class="seg" id="hist-seasons" role="group" aria-label="Pick a season"></div>
     <div id="history"></div>
@@ -1262,7 +1262,7 @@ const SIZES = ["Small (D1)", "Large (D2)", "Very Large (D3)", "Historic (D4-5)"]
 function buildDangerGraphic(levels, bands) {
   const box = el("div", "danger-graphic");
   const pyr = el("div", "pyr-big");
-  pyr.innerHTML = dangerTriangle(levels);        // see the Avalanche history section
+  pyr.innerHTML = dangerTriangle(levels);        // see the Avalanche forecast history section
   box.appendChild(pyr);
   const rows = el("div", "danger-rows");
   levels.forEach((lv, i) => {                    // i = 0 upper, 1 middle, 2 lower
@@ -4056,7 +4056,7 @@ function loadWeather() {
 }
 
 // =====================================================================
-// AVALANCHE HISTORY  (bottom of the page)
+// AVALANCHE FORECAST HISTORY  (bottom of the page)
 // Every day of a season, one column per zone: the date, a danger triangle and
 // the avalanche problem icons, like CNFAIC's archive page
 // (https://www.cnfaic.org/forecast/turnagain/archives/). Tap a day to open that

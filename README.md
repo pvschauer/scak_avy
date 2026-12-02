@@ -17,7 +17,7 @@ browser each time the page opens:
   avalanche problem an aspect/elevation rose, likelihood and size scales drawn from the
   forecast's numbers, the forecasters' discussion (with any photo), their general discussion,
   and weather.
-- Avalanche history (bottom of the page, modeled on
+- Avalanche forecast history (bottom of the page, modeled on
   [CNFAIC's archive page](https://www.cnfaic.org/forecast/turnagain/archives/)): every day of this
   season or last season, one column per zone, with a danger triangle (top = upper elevations) and
   the avalanche problem icons. Tap a day to open that day's forecast. It comes from the copy below.
