@@ -1,0 +1,42 @@
+# TEST ONLY (Dec 2026): tries the Gemini weather synopsis without touching the
+# live site. It runs when this test branch is pushed (or from the "Run workflow"
+# button), writes synopses with two Gemini models to compare, prints them in the
+# run's log, and keeps them as a downloadable "artifact" on the run page.
+# It saves nothing to the repository. Delete this file once the test is done.
+name: Test weather synopsis (Gemini)
+
+on:
+  push:
+    branches: [claude/project-thread-lu2s25]
+  workflow_dispatch:
+
+permissions:
+  contents: read            # read-only: this test can't change the repository
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      # ${{ secrets.GEMINI_API_KEY }} = the secret Paul saved; GitHub hides it in logs as ***
+      - name: Synopsis from Flash-Lite (the one we'd use)
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: gemini-flash-lite-latest
+        run: node scripts/fetch-synopsis.mjs out/synopsis-flash-lite.json
+        continue-on-error: true
+      - name: Synopsis from Flash (bigger model, for comparison)
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: gemini-flash-latest
+        run: node scripts/fetch-synopsis.mjs out/synopsis-flash.json
+        continue-on-error: true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: synopsis-test
+          path: out/
+          if-no-files-found: warn

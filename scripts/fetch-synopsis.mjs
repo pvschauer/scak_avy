@@ -1,0 +1,149 @@
+// fetch-synopsis.mjs
+// ---------------------------------------------------------------------------
+// Writes ONE plain-English weather synopsis that combines two NWS Anchorage
+// products, and saves it to data/synopsis.json for the dashboard:
+//   AVG = Avalanche Weather Guidance (the "Mountain weather summary" on the page)
+//   AFD = Area Forecast Discussion (Southcentral short term + long term parts)
+//
+// How: it sends both texts to Google's Gemini API (free tier) and asks for a
+// short summary. Free tier = no charge; if the daily free limit runs out the
+// request just fails and the old synopsis stays. Nothing is ever billed unless
+// billing is added to the Google account (don't).
+//
+// To save free requests it only asks Gemini when the AVG or AFD is NEW (their
+// "issued" times differ from the ones saved last time). NWS issues each a few
+// times a day, so that's only a few requests a day.
+//
+// The key: Gemini needs an API key (like a password). It lives in a GitHub
+// Actions secret named GEMINI_API_KEY, which GitHub passes to this script as an
+// "environment variable" (process.env.GEMINI_API_KEY). It never goes in a file
+// in this public repository. With no key, the script stops without doing anything.
+//
+// Run it yourself (Node.js 18 or newer):
+//   GEMINI_API_KEY=... node scripts/fetch-synopsis.mjs            -> data/synopsis.json
+//   GEMINI_API_KEY=... node scripts/fetch-synopsis.mjs out.json   -> another file (for testing)
+// ---------------------------------------------------------------------------
+
+import { readFile, writeFile, mkdir } from "node:fs/promises";
+import { dirname } from "node:path";
+
+// process.argv = the words typed after "node"; [2] is the first one after the script name
+const OUT = process.argv[2] || "data/synopsis.json";
+const KEY = process.env.GEMINI_API_KEY;
+// Which Gemini model. "gemini-flash-lite-latest" is Google's name for whatever
+// its newest Flash-Lite model is, so this doesn't break when Google retires an
+// older one. Set GEMINI_MODEL to try a different model.
+const MODEL = process.env.GEMINI_MODEL || "gemini-flash-lite-latest";
+const NWS_HEADERS = { "User-Agent": "scak-avy-dashboard", "Accept": "application/geo+json" };
+
+// --- NWS: get the newest AVG or AFD from the Anchorage office (same as the page does) ---
+async function getNwsProduct(type) {
+  const list = await fetch(`https://api.weather.gov/products/types/${type}/locations/AFC`,
+                           { headers: NWS_HEADERS }).then(r => r.json());
+  const newest = list["@graph"][0];                     // first in the list = newest
+  return await fetch(newest["@id"], { headers: NWS_HEADERS }).then(r => r.json());
+}
+
+// AVG: the text after ".DISCUSSION..." up to the first zone table ("...Turnagain Pass...").
+// Same rule as the page's Mountain weather summary.
+function avgDiscussion(txt) {
+  const start = txt.indexOf(".DISCUSSION...");
+  if (start < 0) return "";
+  const disc = txt.slice(start + ".DISCUSSION...".length);
+  const end = disc.search(/\n\.\.\.[A-Z]/);           // next line that starts with "..."
+  return (end >= 0 ? disc.slice(0, end) : disc).trim();
+}
+
+// AFD: keep the Southcentral short-term section and the long-term section, the
+// same two parts the page shows. Sections start with ".TITLE..." and end with "&&".
+function afdParts(txt) {
+  const keep = [];
+  for (const chunk of txt.split("&&")) {
+    const m = chunk.match(/^\.([A-Z][\s\S]*?)\.\.\.\s*$/m);   // the ".TITLE..." line
+    if (!m) continue;
+    const title = m[1].replace(/\s+/g, " ").trim();
+    if (/SOUTHCENTRAL/i.test(title) || /LONG TERM/i.test(title)) {
+      keep.push(title + ":\n" + chunk.slice(chunk.indexOf(m[0]) + m[0].length).trim());
+    }
+  }
+  return keep.join("\n\n");
+}
+
+// The instructions Gemini gets. Kept strict so it sticks to what the NWS wrote.
+function buildPrompt(avgText, afdText) {
+  return `You write a short weather synopsis for backcountry skiers in Southcentral Alaska
+(Hatcher Pass, Chugach Front Range near Anchorage, Girdwood, Turnagain Pass, Summit Lake).
+
+Combine the two National Weather Service texts below into ONE synopsis.
+Rules:
+- Use ONLY facts stated in the texts. Never add numbers, places or timing that aren't there.
+- Keep the forecasters' numbers and units exactly (snow amounts, snow levels, winds, temperatures).
+- Say when things happen (day names, today/tonight), and where, when the texts say.
+- Focus on what matters for skiing: new snow and how much, snow level / rain line, wind
+  (speed, direction, where), temperatures and warming/cooling, clearing, and the outlook for later days.
+- If the two texts disagree, say so briefly.
+- Plain English. Leave out forecaster jargon unless it matters; if it does, explain it in a few words.
+- Do not give avalanche danger ratings or safety advice.
+- Format: one paragraph of 3-5 sentences on the big picture, then 3-6 short bullet points
+  starting with "- ", one per day or period, in time order. Under 200 words total. No headings.
+
+MOUNTAIN WEATHER SUMMARY (NWS Avalanche Weather Guidance discussion):
+${avgText}
+
+AREA FORECAST DISCUSSION (Southcentral and long-term sections):
+${afdText}`;
+}
+
+// --- Gemini: send the prompt, get text back ---
+// API reference: https://ai.google.dev/api/generate-content
+async function askGemini(prompt) {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`;
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-goog-api-key": KEY },  // key goes in a header, not the URL
+    body: JSON.stringify({
+      contents: [{ parts: [{ text: prompt }] }],
+      generationConfig: { temperature: 0.2 },   // low = stick close to the text, less "creative"
+    }),
+  });
+  const body = await res.json();
+  if (!res.ok) throw new Error(`Gemini answered ${res.status}: ${body?.error?.message || "no details"}`);
+  // The answer is in candidates[0].content.parts[].text ("?." = don't crash if a piece is missing)
+  const text = (body.candidates?.[0]?.content?.parts || []).map(p => p.text || "").join("").trim();
+  if (!text) throw new Error("Gemini sent back no text (finishReason: " + body.candidates?.[0]?.finishReason + ")");
+  return { text, model: body.modelVersion || MODEL };
+}
+
+// --- Main ---
+if (!KEY) {
+  console.log("::warning::No GEMINI_API_KEY secret, so no synopsis was made.");
+  process.exit(0);
+}
+
+const [avg, afd] = await Promise.all([getNwsProduct("AVG"), getNwsProduct("AFD")]);
+
+// What's saved from last time (none the first time -> {})
+let old = {};
+try { old = JSON.parse(await readFile(OUT, "utf8")); } catch { /* first run */ }
+
+if (old.avgIssued === avg.issuanceTime && old.afdIssued === afd.issuanceTime) {
+  console.log("AVG and AFD unchanged since the last synopsis. Nothing to do.");
+  process.exit(0);
+}
+
+const avgText = avgDiscussion(avg.productText);
+const afdText = afdParts(afd.productText);
+if (!avgText || !afdText) throw new Error("Couldn't find the AVG discussion or the AFD sections.");
+
+const { text, model } = await askGemini(buildPrompt(avgText, afdText));
+
+const out = {
+  made: new Date().toISOString(),       // when this synopsis was written (UTC)
+  model,                                // which Gemini model wrote it
+  avgIssued: avg.issuanceTime,          // which AVG and AFD it was made from
+  afdIssued: afd.issuanceTime,
+  text,
+};
+await mkdir(dirname(OUT), { recursive: true });
+await writeFile(OUT, JSON.stringify(out, null, 1) + "\n");
+console.log(`Saved ${OUT} (${model}, ${text.split(/\s+/).length} words):\n\n${text}`);
