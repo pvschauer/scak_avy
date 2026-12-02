@@ -32,7 +32,7 @@ jobs:
       - name: Synopsis from Flash (bigger model, for comparison)
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GEMINI_MODEL: gemini-flash-latest
+          GEMINI_MODEL: gemini-2.5-flash   # the newest Flash (gemini-flash-latest) kept answering "high demand"
         run: node scripts/fetch-synopsis.mjs out/synopsis-flash.json
         continue-on-error: true
       - uses: actions/upload-artifact@v4
