@@ -99,18 +99,38 @@ ${afdText}`;
 
 // --- Gemini: send the prompt, get text back ---
 // API reference: https://ai.google.dev/api/generate-content
+// Busy models sometimes answer 503 ("high demand") or 429 (too many requests) or
+// just hang. So: try up to 4 times, waiting 30 s, 60 s, then 90 s between tries.
 async function askGemini(prompt) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await askGeminiOnce(prompt);
+    } catch (e) {
+      const busy = e.retry || e.name === "TypeError" || e.name === "TimeoutError";  // TypeError = network failure
+      if (!busy || attempt >= 4) throw e;
+      console.log(`Try ${attempt} failed (${e.message}). Waiting ${30 * attempt} s, then trying again.`);
+      await new Promise(done => setTimeout(done, 30000 * attempt));   // a pause, like Delay() in CRBasic
+    }
+  }
+}
+
+async function askGeminiOnce(prompt) {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`;
   const res = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-goog-api-key": KEY },  // key goes in a header, not the URL
+    signal: AbortSignal.timeout(120000),        // give up on one try after 2 minutes
     body: JSON.stringify({
       contents: [{ parts: [{ text: prompt }] }],
       generationConfig: { temperature: 0.2 },   // low = stick close to the text, less "creative"
     }),
   });
   const body = await res.json();
-  if (!res.ok) throw new Error(`Gemini answered ${res.status}: ${body?.error?.message || "no details"}`);
+  if (!res.ok) {
+    const err = new Error(`Gemini answered ${res.status}: ${body?.error?.message || "no details"}`);
+    err.retry = [429, 500, 503, 504].includes(res.status);   // worth trying again later
+    throw err;
+  }
   // The answer is in candidates[0].content.parts[].text ("?." = don't crash if a piece is missing)
   const text = (body.candidates?.[0]?.content?.parts || []).map(p => p.text || "").join("").trim();
   if (!text) throw new Error("Gemini sent back no text (finishReason: " + body.candidates?.[0]?.finishReason + ")");
