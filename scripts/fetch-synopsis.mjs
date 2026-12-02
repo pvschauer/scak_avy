@@ -75,6 +75,9 @@ function buildPrompt(avgText, afdText) {
 (Hatcher Pass, Chugach Front Range near Anchorage, Girdwood, Turnagain Pass, Summit Lake).
 
 Combine the two National Weather Service texts below into ONE synopsis.
+The MOUNTAIN WEATHER SUMMARY is the main source (Paul's choice, Dec 2026): build the
+synopsis around it, and use the AREA FORECAST DISCUSSION only to add detail it lacks
+and the outlook for later days.
 Rules:
 - Use ONLY facts stated in the texts. Never add numbers, places or timing that aren't there.
 - Keep the forecasters' numbers and units exactly (snow amounts, snow levels, winds, temperatures).
@@ -84,8 +87,8 @@ Rules:
 - If the two texts disagree, say so briefly.
 - Plain English. Leave out forecaster jargon unless it matters; if it does, explain it in a few words.
 - Do not give avalanche danger ratings or safety advice.
-- Format: one paragraph of 3-5 sentences on the big picture, then 3-6 short bullet points
-  starting with "- ", one per day or period, in time order. Under 200 words total. No headings.
+- Format: 2 or 3 short paragraphs of plain prose, in time order. NO bullet points, NO headings,
+  NO bold. About 200 words, never more than 250.
 
 MOUNTAIN WEATHER SUMMARY (NWS Avalanche Weather Guidance discussion):
 ${avgText}
@@ -135,7 +138,9 @@ const avgText = avgDiscussion(avg.productText);
 const afdText = afdParts(afd.productText);
 if (!avgText || !afdText) throw new Error("Couldn't find the AVG discussion or the AFD sections.");
 
+const t0 = Date.now();                // to time how long Gemini takes
 const { text, model } = await askGemini(buildPrompt(avgText, afdText));
+console.log(`Gemini took ${Math.round((Date.now() - t0) / 1000)} seconds.`);
 
 const out = {
   made: new Date().toISOString(),       // when this synopsis was written (UTC)
