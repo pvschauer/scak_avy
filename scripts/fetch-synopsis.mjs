@@ -71,8 +71,8 @@ function afdParts(txt) {
 
 // The instructions Gemini gets. Kept strict so it sticks to what the NWS wrote.
 function buildPrompt(avgText, afdText) {
-  return `You write a short weather synopsis for backcountry skiers in Southcentral Alaska
-(Hatcher Pass, Chugach Front Range near Anchorage, Girdwood, Turnagain Pass, Summit Lake).
+  // Paul's wording, Dec 1, 2026
+  return `You write a short weather synopsis for Southcentral Alaska.
 
 Combine the two National Weather Service texts below into ONE synopsis.
 The MOUNTAIN WEATHER SUMMARY is the main source: build the
@@ -82,8 +82,6 @@ Rules:
 - Use ONLY facts stated in the texts. Never add numbers, places or timing that aren't there.
 - Keep the forecasters' numbers and units exactly (snow amounts, snow levels, winds, temperatures).
 - Say when things happen (day names, today/tonight), and where, when the texts say.
-- Focus on what matters for skiing: new snow and how much, snow level / rain line, wind
-  (speed, direction, where), temperatures and warming/cooling, clearing, and the outlook for later days.
 - If the two texts disagree, say so briefly.
 - Plain English. Leave out forecaster jargon unless it matters; if it does, explain it in a few words.
 - Do not give avalanche danger ratings or safety advice.
