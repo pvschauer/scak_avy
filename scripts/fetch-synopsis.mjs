@@ -22,6 +22,9 @@
 // Run it yourself (Node.js 18 or newer):
 //   GEMINI_API_KEY=... node scripts/fetch-synopsis.mjs            -> data/synopsis.json
 //   GEMINI_API_KEY=... node scripts/fetch-synopsis.mjs out.json   -> another file (for testing)
+//
+// Output, data/synopsis.json:
+//   { made, model, avgIssued, afdIssued, text }   text = paragraphs separated by blank lines
 // ---------------------------------------------------------------------------
 
 import { readFile, writeFile, mkdir } from "node:fs/promises";
@@ -30,12 +33,16 @@ import { dirname } from "node:path";
 // process.argv = the words typed after "node"; [2] is the first one after the script name
 const OUT = process.argv[2] || "data/synopsis.json";
 const KEY = process.env.GEMINI_API_KEY;
-// Which Gemini model. "gemini-flash-lite-latest" is Google's name for whatever
-// its newest Flash-Lite model is, so this doesn't break when Google retires an
-// older one. Set GEMINI_MODEL to try a different model.
-const MODEL = process.env.GEMINI_MODEL || "gemini-flash-lite-latest";
-// How many times to try when Gemini is busy (the test sets 1 to try several models quickly)
-const TRIES = Number(process.env.GEMINI_TRIES || 4);
+// Which Gemini model(s), in order. Paul chose Flash only (Dec 1, 2026): it writes
+// tighter synopses than Flash-Lite. The free-tier Flash models are often busy, so
+// this tries each name in the list; if all are busy, the old synopsis stays and the
+// job tries again on its next run (about every 30-60 min). "gemini-flash-latest" is
+// Google's name for its newest Flash, there in case the preview model is retired.
+// Set GEMINI_MODEL (comma-separated) to try other models.
+const MODELS = (process.env.GEMINI_MODEL || "gemini-3-flash-preview,gemini-flash-latest").split(",");
+// How many times to try each model when it's busy. 1 keeps the 30-minute job short;
+// the next run tries again anyway.
+const TRIES = Number(process.env.GEMINI_TRIES || 1);
 const NWS_HEADERS = { "User-Agent": "scak-avy-dashboard", "Accept": "application/geo+json" };
 
 // --- NWS: get the newest AVG or AFD from the Anchorage office (same as the page does) ---
@@ -100,11 +107,24 @@ ${afdText}`;
 // --- Gemini: send the prompt, get text back ---
 // API reference: https://ai.google.dev/api/generate-content
 // Busy models sometimes answer 503 ("high demand") or 429 (too many requests) or
-// just hang. So: try up to 4 times, waiting 30 s, 60 s, then 90 s between tries.
+// just hang. So each model gets up to TRIES tries, waiting 30 s, 60 s, ... between them.
 async function askGemini(prompt) {
+  let lastError;
+  for (const model of MODELS) {             // try each model in the list, in order
+    try {
+      return await askModel(model.trim(), prompt);
+    } catch (e) {
+      console.log(`${model}: ${e.message}`);
+      lastError = e;
+    }
+  }
+  throw lastError;
+}
+
+async function askModel(model, prompt) {
   for (let attempt = 1; ; attempt++) {
     try {
-      return await askGeminiOnce(prompt);
+      return await askGeminiOnce(model, prompt);
     } catch (e) {
       const busy = e.retry || e.name === "TypeError" || e.name === "TimeoutError";  // TypeError = network failure
       if (!busy || attempt >= TRIES) throw e;
@@ -114,12 +134,12 @@ async function askGemini(prompt) {
   }
 }
 
-async function askGeminiOnce(prompt) {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`;
+async function askGeminiOnce(model, prompt) {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
   const res = await fetch(url, {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-goog-api-key": KEY },  // key goes in a header, not the URL
-    signal: AbortSignal.timeout(120000),        // give up on one try after 2 minutes
+    signal: AbortSignal.timeout(90000),         // give up on one try after 90 seconds
     body: JSON.stringify({
       contents: [{ parts: [{ text: prompt }] }],
       generationConfig: { temperature: 0.2 },   // low = stick close to the text, less "creative"
@@ -134,7 +154,7 @@ async function askGeminiOnce(prompt) {
   // The answer is in candidates[0].content.parts[].text ("?." = don't crash if a piece is missing)
   const text = (body.candidates?.[0]?.content?.parts || []).map(p => p.text || "").join("").trim();
   if (!text) throw new Error("Gemini sent back no text (finishReason: " + body.candidates?.[0]?.finishReason + ")");
-  return { text, model: body.modelVersion || MODEL };
+  return { text, model: body.modelVersion || model };
 }
 
 // --- Main ---

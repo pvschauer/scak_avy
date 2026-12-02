@@ -446,6 +446,10 @@
   <section class="wx" aria-label="Regional weather">
     <h2 class="wx-title">Regional weather</h2>
 
+    <!-- 0. Weather synopsis: one AI summary of the two NWS texts below (Paul, Dec 1, 2026).
+         Written by Google's Gemini Flash (free tier) in the GitHub job; see scripts/fetch-synopsis.mjs. Open at first. -->
+    <div class="panel" id="synopsis-panel" data-fold="synopsis" data-open><h3>Weather synopsis</h3><div class="meta">Loading…</div></div>
+
     <!-- 1. NWS mountain weather summary (from the Avalanche Weather Guidance product). First, open (Paul, Nov 28, 2026).
          Each of these two ends with a weather terms search bar (buildTermSearch). -->
     <div class="panel" id="avg-panel" data-fold="avg" data-open><h3>Mountain weather summary</h3><div class="meta">Loading…</div></div>
@@ -1798,6 +1802,41 @@ function addUnwrapped(container, text) {
   paragraphs.filter(p => !/^(key messages?|discussion)\W*$/i.test(p))
             .forEach(p => box.appendChild(el("p", null, p)));
   container.appendChild(box);
+}
+
+// --- Weather synopsis: one AI-written summary of the AVG + AFD (Paul, Dec 1, 2026) ---
+// The free GitHub job asks Google's Gemini Flash to combine the newest mountain weather
+// summary (AVG) and forecast discussion (AFD) into one synopsis, built around the AVG,
+// and saves it in data/synopsis.json. The page just shows it. If the NWS has issued a
+// newer AVG since (Flash on the free tier is sometimes too busy), it says so.
+// On a preview link (raw.githack.com) it reads the copy on that same branch, like the blocking check.
+const SYNOPSIS_URL = location.hostname.endsWith("githack.com") ? "data/synopsis.json"
+  : "https://raw.githubusercontent.com/pvschauer/scak_avy/main/data/synopsis.json";
+async function loadSynopsis(avgRequest) {
+  const panel = resetPanel(document.getElementById("synopsis-panel"));
+  try {
+    const r = await fetch(`${SYNOPSIS_URL}?t=${Date.now()}`);      // "?t=" = ask for a fresh copy
+    if (!r.ok) throw new Error(r.status === 404 ? "no synopsis yet" : "GitHub answered " + r.status);
+    const syn = await r.json();
+    panel.appendChild(el("div", "meta",
+      `AI summary of the two NWS texts below, written ${fmtTime(syn.made)} by Google Gemini ` +
+      `(${syn.model}). It can get things wrong: check the originals below.`));
+    // Is there a newer AVG than the one this synopsis was made from?
+    // ".catch(() => null)" = if the AVG didn't load, just skip this check.
+    const avg = await avgRequest.catch(() => null);
+    if (avg && Date.parse(avg.issuanceTime) > Date.parse(syn.avgIssued)) {
+      panel.appendChild(el("div", "meta",
+        `A newer mountain weather summary came out ${fmtTime(avg.issuanceTime)}. ` +
+        "This synopsis will catch up within about an hour."));
+    }
+    // The synopsis is paragraphs separated by blank lines
+    const box = el("div", "wx-text");
+    syn.text.split(/\n\s*\n/).map(t => t.trim()).filter(Boolean)
+            .forEach(t => box.appendChild(el("p", null, t)));
+    panel.appendChild(box);
+  } catch (e) {
+    panel.appendChild(el("div", "error", "Couldn't load the weather synopsis (" + e.message + ")."));
+  }
 }
 
 // --- Mountain weather summary: the ".DISCUSSION..." part of the AVG ---
@@ -4051,7 +4090,7 @@ function loadWeather() {
   // Download the AVG once; the regional summary and the zone tables both use it.
   const avgRequest = getNwsProduct("AVG");
   // These run side by side; each one handles its own errors.
-  loadAvg(avgRequest); loadAfd(); SAT_LOOPS.forEach(loadSatLoop); loadSurfaceMaps(); loadUpperAir(); loadBlocking(); loadSnowMaps();
+  loadSynopsis(avgRequest); loadAvg(avgRequest); loadAfd(); SAT_LOOPS.forEach(loadSatLoop); loadSurfaceMaps(); loadUpperAir(); loadBlocking(); loadSnowMaps();
   loadZoneWeather(avgRequest);
 }
 

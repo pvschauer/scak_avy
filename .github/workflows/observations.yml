@@ -13,6 +13,10 @@
 #   4. a check of the newest GFS forecast for blocking patterns near Alaska
 #      (Tibaldi-Molteni index)                    -> data/blocking.json
 #      (scripts/fetch-blocking.py; GFS runs every 6 hours, so most runs skip it)
+#   5. one plain-English weather synopsis combining the NWS mountain weather summary
+#      and forecast discussion, written by Google's Gemini Flash (free tier)
+#                                                  -> data/synopsis.json
+#      (scripts/fetch-synopsis.mjs; only when the NWS issues a new one)
 # GitHub runs this for free on a public repository. It saves a new commit only
 # when something changed.
 #
@@ -60,6 +64,15 @@ jobs:
         run: |
           pip install --quiet pygrib numpy
           python scripts/fetch-blocking.py
+        continue-on-error: true
+      # The combined weather synopsis (Paul, Dec 1, 2026): Google's Gemini Flash, free
+      # tier, writes one synopsis from the NWS mountain weather summary (AVG) and forecast
+      # discussion (AFD), only when one of them is new. The key is the repository secret
+      # GEMINI_API_KEY (Settings > Secrets and variables > Actions); GitHub hides it in logs.
+      - name: Write the weather synopsis (Gemini Flash, free tier)
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: node scripts/fetch-synopsis.mjs
         continue-on-error: true
       - name: Save them if they changed
         run: |
