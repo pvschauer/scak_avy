@@ -23,6 +23,13 @@ jobs:
         with:
           node-version: 20
       # ${{ secrets.GEMINI_API_KEY }} = the secret Paul saved; GitHub hides it in logs as ***
+      # Prints the Gemini models this key can use (names only), so we pick a real one
+      - name: List the Gemini models this key can use
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          curl -s -H "x-goog-api-key: $GEMINI_API_KEY" "https://generativelanguage.googleapis.com/v1beta/models?pageSize=200" \
+            | jq -r '.models[] | select(.supportedGenerationMethods | index("generateContent")) | .name' | grep -i flash || true
       - name: Synopsis from Flash-Lite (the one we'd use)
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
@@ -32,7 +39,7 @@ jobs:
       - name: Synopsis from Flash (bigger model, for comparison)
         env:
           GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-          GEMINI_MODEL: gemini-2.5-flash   # the newest Flash (gemini-flash-latest) kept answering "high demand"
+          GEMINI_MODEL: gemini-3.5-flash   # gemini-flash-latest kept answering "high demand"; 2.5 is closed to new users
         run: node scripts/fetch-synopsis.mjs out/synopsis-flash.json
         continue-on-error: true
       - uses: actions/upload-artifact@v4
