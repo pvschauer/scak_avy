@@ -75,7 +75,7 @@ function buildPrompt(avgText, afdText) {
 (Hatcher Pass, Chugach Front Range near Anchorage, Girdwood, Turnagain Pass, Summit Lake).
 
 Combine the two National Weather Service texts below into ONE synopsis.
-The MOUNTAIN WEATHER SUMMARY is the main source (Paul's choice, Dec 2026): build the
+The MOUNTAIN WEATHER SUMMARY is the main source: build the
 synopsis around it, and use the AREA FORECAST DISCUSSION only to add detail it lacks
 and the outlook for later days.
 Rules:
