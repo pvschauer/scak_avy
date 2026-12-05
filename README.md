@@ -58,6 +58,8 @@ browser each time the page opens:
   webcams and Borealis Broadband's Arctic Valley camera show the newest picture; they keep
   no history, so the GitHub job below saves a picture from each about every 30 minutes and
   their Play loop shows the last 24 hours of those.
+  Skeetawk's snow stake camera (Hatcher Pass) shows its newest picture, and its Play loop
+  plays Skeetawk's own 24-hour time-lapse video.
 - SNOTEL snow depth, SWE (snow water equivalent) and temperature charts from USDA NRCS (past 7 days, hourly)
 - Avalanche observations: buttons that open CNFAIC's and HPAC's observation pages on the
   past week. (avalanche.org's observations API only serves the centers' own websites, so
