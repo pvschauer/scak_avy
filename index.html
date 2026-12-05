@@ -436,7 +436,8 @@
   <header>
     <h1>Southcentral Alaska Avalanche Dashboard</h1>
     <span id="status">Loading…</span>
-    <button id="refresh" type="button">Refresh</button>
+    <button id="refresh" type="button" title="Get the latest data. Your folds, station boxes and graph zoom stay as they are.">Refresh</button>
+    <button id="reset" type="button" title="Put the page back to how it looks the first time you open it (folds, station boxes, graph zoom).">Reset</button>
   </header>
 
   <!-- Empty box. The script below fills it with one card per zone. -->
@@ -3115,7 +3116,7 @@ async function fillStations(zone, box, graphBox) {
     if (toggles) parts.unshift(toggles);
     box.replaceChildren(...parts);
     // The graphs and wind roses, in their own part below the table
-    detail = buildStationDetail(shown);
+    detail = buildStationDetail(shown, "stations: " + zone.label);
     const anyReadings = shown.some(r => r.obs && r.obs.length);
     graphBox.replaceChildren(anyReadings ? detail.box : el("div", "meta", "No station readings to graph right now."));
     // Draw now that the charts are on the page. If their part is folded they have no
@@ -3146,7 +3147,7 @@ function akClock(ms) {
 // color per station (like the SNOTEL charts), plus a wind rose for each station.
 // Returns the part to put on the page (box) and a draw() to call once it's there:
 // a chart needs to be on the page to know how wide it can be.
-function buildStationDetail(results) {
+function buildStationDetail(results, zoomKey) {
   // Each station already has its color (r.cls: s1 = blue, s2 = orange, s3 = aqua,
   // s4 = yellow) from its place in the zone's list, so the colors match the table.
   const ok = results.filter(r => r.obs && r.obs.length);
@@ -3156,7 +3157,7 @@ function buildStationDetail(results) {
   view.sync = new Map();                          // this zone's station charts point at the same time together
   // The zone's station graphs zoom and slide together (the week is filled in when drawn)
   view.chartDraws = [];                           // one "draw again" function per graph
-  view.zoom = makeZoom(0, 0, () => view.chartDraws.forEach(d => d()));
+  view.zoom = makeZoom(0, 0, () => view.chartDraws.forEach(d => d()), zoomKey);
   view.setRoseHours = h => { view.roseHours = h; draw(); };
   function draw() { drawStationGraphs(box, ok, view); }
   return { box, draw };
@@ -3770,9 +3771,24 @@ let clipCount = 0;
 // zoom.get() gives the range to show; zoom.set(a, b) zooms to a..b (kept inside the
 // week, and at least 2 hours wide); zoom.home() goes back to the week.
 // A bar with the Home button and what's showing goes above the charts (zoomBar).
-function makeZoom(t0, t1, redraw) {
-  const zoom = { full: [t0, t1], range: null, redraw, frame: 0, bars: [] };
-  zoom.get = () => zoom.range || zoom.full;
+//
+// "key" (optional) names the group, e.g. "snotel: Girdwood". The zoomed range is kept
+// under that name in zoomMemory, so pressing Refresh (which builds the charts again
+// with fresh data) leaves you zoomed in on the same stretch of time. Only the Reset
+// button empties zoomMemory (Paul, Dec 5, 2026). It isn't saved in the browser, so
+// closing or reloading the page still starts every graph on the whole week.
+const zoomMemory = new Map();
+function makeZoom(t0, t1, redraw, key) {
+  const zoom = { full: [t0, t1], range: (key && zoomMemory.get(key)) || null, redraw, frame: 0, bars: [] };
+  // The range to show. A remembered range may sit a little outside the new week after
+  // a Refresh (the week has moved on), so it's slid back inside the week here.
+  zoom.get = () => {
+    if (!zoom.range) return zoom.full;
+    const [f0, f1] = zoom.full;
+    const span = Math.min(zoom.range[1] - zoom.range[0], f1 - f0);
+    const a = Math.min(Math.max(zoom.range[0], f0), f1 - span);
+    return [a, a + span];
+  };
   const update = () => {
     // Draw at most once per screen refresh ("requestAnimationFrame"), so sliding stays smooth
     if (zoom.frame) return;
@@ -3788,9 +3804,10 @@ function makeZoom(t0, t1, redraw) {
     const span = Math.min(Math.max(b - a, 2 * HOUR), f1 - f0);
     a = Math.min(Math.max(a, f0), f1 - span);    // slide it back inside the week if needed
     zoom.range = span >= f1 - f0 ? null : [a, a + span];
+    if (key) zoomMemory.set(key, zoom.range);     // remember it for the next Refresh
     update();
   };
-  zoom.home = () => { zoom.range = null; update(); };
+  zoom.home = () => { zoom.range = null; if (key) zoomMemory.delete(key); update(); };
   return zoom;
 }
 
@@ -3847,7 +3864,7 @@ function buildSnotelSection(zone, snotel, box) {
   // in summer its times are an hour off from the station charts' clock time.
   const sync = new Map();
   // They zoom and slide together too, separately from the station graphs
-  const zoom = makeZoom(snotel.start, snotel.end, () => draws.forEach(draw => draw()));
+  const zoom = makeZoom(snotel.start, snotel.end, () => draws.forEach(draw => draw()), "snotel: " + zone.label);
 
   // Build the lines and charts for the sites that are switched on.
   // Runs now, and again whenever a box is ticked.
@@ -4179,29 +4196,41 @@ async function loadHistory() {
 }
 
 // Set up the fold-up cards written in the HTML above (data-fold), then hook up
-// the Refresh button, then run once now.
+// the Refresh and Reset buttons, then run once now.
 // The cards written in the HTML are kept in a list here, before the script adds the
-// zone weather cards, so Refresh can fold just these back up (see resetView below).
+// zone weather cards, so Reset can fold just these back up (see resetView below).
 const pageCards = [...document.querySelectorAll("[data-fold]")];
 pageCards.forEach(card => setupFold(card, card.dataset.fold, card.hasAttribute("data-open")));
 
-// Refresh = fresh data AND the page back to how it looks the first time you open it
-// (Paul, Dec 2, 2026):
+// Get the latest data for every part of the page.
+function refreshData() {
+  loadAll(); loadWeather(); loadObservations(); loadHistory();
+}
+
+// Reset = the page back to how it looks the first time you open it
+// (Paul, Dec 2, 2026; its own button since Dec 5, 2026):
 //   1. forget the saved choices: which cards were opened or folded, and which station /
 //      SNOTEL boxes were ticked (removeItem deletes one saved setting from this browser)
-//   2. fold the cards above back to their starting setup (open only if marked data-open)
-//   3. close the small fold-out boxes (<details>), e.g. the blocking-pattern guide
+//   2. forget the graph zoom (zoomMemory, see makeZoom)
+//   3. fold the cards above back to their starting setup (open only if marked data-open)
+//   4. close the small fold-out boxes (<details>), e.g. the blocking-pattern guide
 // Everything the script builds (zone weather cards, graph zoom, wind rose and season
-// buttons, map loops, the weather term search) is built again from scratch by the
-// load...() functions, so with the saved choices gone it comes back in its starting setup too.
+// buttons, map loops, the weather term search) is then built again from scratch by
+// refreshData, so with the saved choices gone it comes back in its starting setup too.
 function resetView() {
   try { localStorage.removeItem(FOLD_KEY); localStorage.removeItem(SHOWN_KEY); } catch (e) { /* can't save here anyway */ }
+  zoomMemory.clear();
   pageCards.forEach(card => setFolded(card, !card.hasAttribute("data-open")));
   document.querySelectorAll("details[open]").forEach(box => { box.open = false; });
 }
-document.getElementById("refresh").addEventListener("click", () => {
-  resetView();                                    // first, so the rebuilt cards use the defaults
-  loadAll(); loadWeather(); loadObservations(); loadHistory();
+
+// Refresh = fresh data only (Paul, Dec 5, 2026). Folds and station boxes are saved in
+// the browser and graph zoom is in zoomMemory, so the rebuilt cards come back as you left them.
+document.getElementById("refresh").addEventListener("click", refreshData);
+// Reset = starting layout, then fresh data (first, so the rebuilt cards use the defaults)
+document.getElementById("reset").addEventListener("click", () => {
+  resetView();
+  refreshData();
 });
 loadAll();
 loadWeather();
