@@ -325,7 +325,7 @@
   .cam-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px, 45%), 1fr)); gap: 10px; }
   .cam { margin: 0; min-width: 0; }
   /* Same shape for every picture; "contain" shows the whole picture with black bars, no cropping */
-  .cam img { aspect-ratio: 16 / 9; object-fit: contain; }
+  .cam img, .cam video { aspect-ratio: 16 / 9; object-fit: contain; }
   .cam figcaption { font-size: 0.82rem; margin-top: 4px; }
   .cam .controls { margin: 4px 0 0; }
   /* Full-size webcam viewer (a "dialog": a box that opens on top of the page) */
@@ -688,6 +688,8 @@ const ZONES = [
 //     cache   = (optional) the camera's name in the webcam picture copy. The free GitHub
 //               job saves its newest picture about every 30 minutes and keeps 24 hours
 //               (scripts/fetch-webcams.mjs), and "Play loop" plays those.
+//     video   = (optional) a ready-made time-lapse video the camera's owner makes
+//               (Skeetawk's snow stake). "Play loop" plays that video instead.
 // camLinks = (optional) extra webcam links shown under a zone's webcams, as [text, address].
 //
 // snotel = the NRCS SNOTEL stations graphed for each zone (up to 2 per zone).
@@ -709,6 +711,15 @@ const WX_ZONES = [
       { type: "cnfaic", id: "hatch",    page: "hatch",    minutes: [29],    name: "Hatch Peak" },
       { type: "cnfaic", id: "marmot",   page: "marmot",   minutes: [4],     name: "Marmot: Hatcher Pass Lodge snow stake" },
       { type: "cnfaic", id: "marmotRidge", page: "marmot", minutes: [29], name: "Marmot, looking north" },
+      // Skeetawk ski area's snow stake camera (the last picture on https://skeetawk.com/webcams).
+      // Picture and time-lapse both live on Skeetawk's file server and are replaced about
+      // every 30 minutes. The time-lapse (an .mp4 video, about 14 seconds) covers the last
+      // 24 hours. Both load fine on our page (checked Dec 5, 2026), so no GitHub job is needed.
+      { type: "img", url: "https://fileserv.tescher.opalstacked.com/SnowCam.jpg",
+        video: "https://fileserv.tescher.opalstacked.com/SnowCam.mp4",
+        name: "Skeetawk snow stake", source: "Skeetawk",
+        page: "https://skeetawk.com/webcams",
+        when: "Newest picture. Its date and time are printed in the top left corner." },
       { type: "dot",    site: 372, view: 1, name: "Hatcher Pass Rd MP 15" },
       { type: "dot",    site: 372, view: 2, name: "Hatcher Pass Rd MP 15, zoomed" },
     ],
@@ -2842,7 +2853,33 @@ function buildCamFigure(cam) {
     setImage(`${cam.url}?t=${Date.now()}`);
     when.textContent = cam.when || "Newest picture (Alyeska doesn't give its time).";
     img.onerror = () => { when.textContent = "Couldn't load this picture."; when.className = "warn"; };
-    if (cam.cache) {
+    if (cam.video) {
+      // The owner's own time-lapse video (Skeetawk). "Play loop" swaps the picture for
+      // the video; "Stop" swaps the picture back. A <video> tag works like an <img> tag
+      // for a movie: loop = start over at the end, muted + playsInline = phones allow it
+      // to start on its own without going full screen.
+      controls.appendChild(btn);
+      let vid = null;                              // the video while it's showing
+      btn.onclick = () => {
+        if (vid) {                                 // playing: stop and go back to the picture
+          vid.remove(); vid = null;
+          img.style.display = "";
+          btn.textContent = "Play loop";
+          when.textContent = cam.when;
+          return;
+        }
+        vid = el("video", "wx-img");
+        vid.src = `${cam.video}?t=${Date.now()}`;  // fresh copy, not one saved earlier
+        vid.muted = true; vid.loop = true; vid.playsInline = true; vid.autoplay = true;
+        vid.controls = true;                       // pause / scrub bar, like on their site
+        vid.onerror = () => { when.textContent = "Couldn't load the time-lapse."; when.className = "warn"; };
+        img.style.display = "none";
+        link.after(vid);                           // put the video where the picture was
+        btn.textContent = "Stop";
+        when.textContent = `${cam.source}'s time-lapse of the last 24 hours (time is printed on it).`;
+        when.className = "meta";
+      };
+    } else if (cam.cache) {
       controls.appendChild(btn);
       attachLoop(btn, async () => {
         const copy = await getCamCache();
